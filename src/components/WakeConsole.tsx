@@ -1,0 +1,624 @@
+"use client";
+
+import { useCallback, useEffect, useMemo, useState } from "react";
+import NumberFlow, { NumberFlowGroup } from "@number-flow/react";
+import { Radio, Search } from "lucide-react";
+import { ActionModals } from "@/components/ActionModals";
+import { CliMcpView } from "@/components/CliMcpView";
+import { CounterpartyGraph } from "@/components/CounterpartyGraph";
+import { PolicyActionsView } from "@/components/PolicyActionsView";
+import { PositionsTable } from "@/components/PositionsTable";
+import { RightInspectorRail } from "@/components/RightInspectorRail";
+import { TokenDetailPanel } from "@/components/TokenDetailPanel";
+import { TopBar, type WakeTab } from "@/components/TopBar";
+import { TraceView } from "@/components/TraceView";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from "@/components/ui/sheet";
+import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { fmtPct } from "@/lib/agent/format";
+import {
+  evaluateTokenPolicy,
+  highestVerdict,
+  isValidSolanaAddress,
+} from "@/lib/agent/policy";
+import { WALLET_PRESETS } from "@/lib/agent/presets";
+import { buildBlinkUnwindUrl } from "@/lib/agent/squads";
+import { diffAuditSnapshots } from "@/lib/agent/watch";
+import {
+  DEFAULT_POLICY,
+  type AuditDiffReport,
+  type AuditedTokenReport,
+  type CounterpartyWhaleAudit,
+  type PolicyThresholds,
+  type SquadsUnwindProposal,
+  type WalletAuditReport,
+} from "@/lib/agent/types";
+import { cn } from "@/lib/utils";
+
+interface WakeConsoleProps {
+  initialReport: WalletAuditReport;
+}
+
+function compactMoney(val: number): {
+  value: number;
+  suffix: string;
+  decimals: number;
+} {
+  const abs = Math.abs(val);
+  if (abs >= 1_000_000_000) {
+    return { value: val / 1_000_000_000, suffix: "B", decimals: 2 };
+  }
+  if (abs >= 1_000_000) {
+    return { value: val / 1_000_000, suffix: "M", decimals: 2 };
+  }
+  if (abs >= 1_000) {
+    return { value: val / 1_000, suffix: "K", decimals: 1 };
+  }
+  return { value: val, suffix: "", decimals: 0 };
+}
+
+export function WakeConsole({ initialReport }: WakeConsoleProps) {
+  const [activeTab, setActiveTab] = useState<WakeTab>("console");
+  const [report, setReport] = useState<WalletAuditReport>(initialReport);
+  const [walletInput, setWalletInput] = useState<string>(
+    initialReport.walletAddress
+  );
+  const [policy, setPolicy] = useState<PolicyThresholds>(
+    initialReport.policy ?? DEFAULT_POLICY
+  );
+  const [selectedMint, setSelectedMint] = useState<string>(
+    initialReport.topActionMint ?? initialReport.auditedTokens[0]?.mint ?? ""
+  );
+  const [selectedWhaleAddr, setSelectedWhaleAddr] = useState<string | null>(
+    initialReport.auditedTokens[0]?.counterparties[0]?.address ?? null
+  );
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [autoWatch, setAutoWatch] = useState(false);
+  const [lastWatchDiff, setLastWatchDiff] = useState<AuditDiffReport | null>(
+    null
+  );
+  const [blinkOpen, setBlinkOpen] = useState(false);
+  const [squadsOpen, setSquadsOpen] = useState(false);
+  const [mobileRailOpen, setMobileRailOpen] = useState(false);
+
+  // Re-evaluate verdicts live in client whenever user drags Policy thresholds
+  const evaluatedReport = useMemo<WalletAuditReport>(() => {
+    const tokens: AuditedTokenReport[] = report.auditedTokens.map((tok) => {
+      const ev = evaluateTokenPolicy(
+        {
+          whaleExitRatioPct: tok.whaleExitRatioPct,
+          top10ConcentrationPct: tok.top10ConcentrationPct,
+          dexImpactPct: tok.dexImpactPct,
+          holderDelta7dPct: tok.holderDelta7dPct,
+          exitedCount: tok.exitedCount + tok.trimmingCount,
+          auditedWhales: tok.counterparties.length,
+        },
+        policy
+      );
+      return {
+        ...tok,
+        verdict: ev.verdict,
+        suggestedUnwindPct: ev.suggestedUnwindPct,
+        rationale: ev.rationale,
+      };
+    });
+
+    const overallVerdict = highestVerdict(tokens.map((t) => t.verdict));
+    const flagged = tokens.filter(
+      (t) => t.verdict === "UNWIND" || t.verdict === "TRIM"
+    );
+    const headline =
+      flagged.length > 0
+        ? `${flagged.length} of ${tokens.length} audited positions show profitable whales rotating out`
+        : tokens.length > 0
+          ? `Audited counterparties remain positioned across ${tokens.length} tracked holdings`
+          : "No volatile non-stablecoin positions detected in this wallet";
+
+    const verdictWeight = { UNWIND: 3, TRIM: 2, WATCH: 1, HOLD: 0 } as const;
+    const priority =
+      [...tokens].sort(
+        (a, b) =>
+          verdictWeight[b.verdict] - verdictWeight[a.verdict] ||
+          b.whaleExitRatioPct - a.whaleExitRatioPct ||
+          b.valueUsd - a.valueUsd
+      )[0] ?? null;
+
+    const origin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost:3000";
+
+    const squadsProposal: SquadsUnwindProposal | null =
+      priority && report.squadsProposal
+        ? {
+            ...report.squadsProposal,
+            action: priority.verdict,
+            tokenMint: priority.mint,
+            tokenSymbol: priority.symbol,
+            unwindPercent:
+              priority.suggestedUnwindPct > 0
+                ? priority.suggestedUnwindPct
+                : 25,
+            estimatedAmountToken: Number(
+              (
+                priority.balance *
+                ((priority.suggestedUnwindPct > 0
+                  ? priority.suggestedUnwindPct
+                  : 25) /
+                  100)
+              ).toFixed(4)
+            ),
+            estimatedValueUsd: Number(
+              (
+                priority.valueUsd *
+                ((priority.suggestedUnwindPct > 0
+                  ? priority.suggestedUnwindPct
+                  : 25) /
+                  100)
+              ).toFixed(2)
+            ),
+            blinkActionUrl: buildBlinkUnwindUrl(
+              origin,
+              report.walletAddress,
+              priority.mint,
+              priority.suggestedUnwindPct || 25,
+              priority.symbol
+            ),
+            evidenceSummary: priority.rationale.join("; "),
+          }
+        : report.squadsProposal;
+
+    return {
+      ...report,
+      auditedTokens: tokens,
+      overallVerdict,
+      headline,
+      policy,
+      topActionMint: priority?.mint ?? null,
+      squadsProposal,
+    };
+  }, [report, policy]);
+
+  const activeToken = useMemo<AuditedTokenReport | null>(() => {
+    return (
+      evaluatedReport.auditedTokens.find((t) => t.mint === selectedMint) ??
+      evaluatedReport.auditedTokens[0] ??
+      null
+    );
+  }, [evaluatedReport.auditedTokens, selectedMint]);
+
+  const activeWhale = useMemo<CounterpartyWhaleAudit | null>(() => {
+    if (!activeToken) return null;
+    return (
+      activeToken.counterparties.find(
+        (w) => w.address === selectedWhaleAddr
+      ) ??
+      activeToken.counterparties[0] ??
+      null
+    );
+  }, [activeToken, selectedWhaleAddr]);
+
+  const runAuditForWallet = useCallback(
+    async (targetAddr: string, fresh = false) => {
+      const trimmed = targetAddr.trim();
+      if (!isValidSolanaAddress(trimmed)) {
+        setErrorMsg(
+          "Enter a valid base58 Solana wallet address (32 to 44 characters)."
+        );
+        return;
+      }
+
+      setIsLoading(true);
+      setErrorMsg(null);
+      try {
+        const params = new URLSearchParams({
+          wallet: trimmed,
+          whaleExitRatioPct: String(policy.whaleExitRatioPct),
+          top10HolderPct: String(policy.top10HolderPct),
+          dexImpactPct: String(policy.dexImpactPct),
+          holderBleed7dPct: String(policy.holderBleed7dPct),
+        });
+        if (fresh) params.set("fresh", "1");
+
+        const res = await fetch(`/api/audit?${params.toString()}`, {
+          cache: "no-store",
+        });
+        const json = (await res.json()) as WalletAuditReport & {
+          error?: string;
+        };
+        if (!res.ok) {
+          throw new Error(json.error ?? `Audit failed (HTTP ${res.status})`);
+        }
+
+        if (fresh && report.walletAddress === json.walletAddress) {
+          setLastWatchDiff(diffAuditSnapshots(report, json));
+        } else {
+          setLastWatchDiff(null);
+        }
+
+        setReport(json);
+        setWalletInput(json.walletAddress);
+        const nextMint =
+          json.topActionMint ?? json.auditedTokens[0]?.mint ?? "";
+        setSelectedMint(nextMint);
+        const nextTok =
+          json.auditedTokens.find((t) => t.mint === nextMint) ??
+          json.auditedTokens[0];
+        setSelectedWhaleAddr(nextTok?.counterparties[0]?.address ?? null);
+      } catch (err) {
+        setErrorMsg(
+          err instanceof Error ? err.message : "Failed to run live audit"
+        );
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [policy, report]
+  );
+
+  // Autonomous watch loop (60s polling with live diff alerting)
+  useEffect(() => {
+    if (!autoWatch) return;
+    const timer = setInterval(() => {
+      void runAuditForWallet(report.walletAddress, true);
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [autoWatch, report.walletAddress, runAuditForWallet]);
+
+  function handleSelectToken(mint: string) {
+    setSelectedMint(mint);
+    const tok = evaluatedReport.auditedTokens.find((t) => t.mint === mint);
+    setSelectedWhaleAddr(tok?.counterparties[0]?.address ?? null);
+  }
+
+  function handleSelectWhale(mint: string, whale: CounterpartyWhaleAudit) {
+    setSelectedMint(mint);
+    setSelectedWhaleAddr(whale.address);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setMobileRailOpen(true);
+    }
+  }
+
+  const portfolioCompact = compactMoney(evaluatedReport.portfolioTotalUsd);
+  const exposureCompact = compactMoney(evaluatedReport.auditedExposureUsd);
+
+  const verdictAccent =
+    evaluatedReport.overallVerdict === "UNWIND"
+      ? "text-[#b73408]"
+      : evaluatedReport.overallVerdict === "TRIM" ||
+          evaluatedReport.overallVerdict === "WATCH"
+        ? "text-[#8f5a06]"
+        : "text-[#097962]";
+
+  return (
+    <div className="min-h-screen bg-background text-foreground">
+      <Tabs
+        value={activeTab}
+        onValueChange={(v) => setActiveTab(v as WakeTab)}
+        className="flex min-h-screen flex-col gap-0"
+      >
+        <TopBar
+          solanaSlot={evaluatedReport.solanaSlot}
+          isLoading={isLoading}
+          traceCount={evaluatedReport.trace.length}
+          onRunAudit={() => void runAuditForWallet(walletInput, true)}
+          onOpenMobileRail={() => setMobileRailOpen(true)}
+        />
+
+        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+          {/* Open Wallet Launcher & Preset Strip */}
+          <div className="mb-7 flex flex-col gap-3 border-b border-border pb-5">
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAuditForWallet(walletInput, false);
+              }}
+              className="flex flex-wrap items-center gap-2.5"
+            >
+              <div className="relative min-w-[260px] flex-1">
+                <Search
+                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+                  strokeWidth={1.5}
+                />
+                <Input
+                  value={walletInput}
+                  onChange={(e) => setWalletInput(e.target.value)}
+                  placeholder="Paste any Solana wallet address"
+                  aria-label="Solana wallet address"
+                  className="h-9 bg-card pl-9 font-mono text-xs text-foreground"
+                />
+              </div>
+
+              <Button
+                type="submit"
+                variant="outline"
+                size="sm"
+                disabled={isLoading}
+                className="h-9 border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-secondary"
+              >
+                Trace wallet
+              </Button>
+
+              <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                <Radio
+                  className={cn(
+                    "size-3.5",
+                    autoWatch ? "text-[#d9481e]" : "text-muted-foreground"
+                  )}
+                  strokeWidth={1.5}
+                />
+                <span>Auto-watch (60s)</span>
+                <Switch
+                  checked={autoWatch}
+                  onCheckedChange={setAutoWatch}
+                  aria-label="Toggle autonomous 60 second watch mode"
+                />
+              </label>
+            </form>
+
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs text-muted-foreground">
+                Live wallets:
+              </span>
+              {WALLET_PRESETS.map((preset) => {
+                const isActive =
+                  evaluatedReport.walletAddress === preset.address;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    disabled={isLoading}
+                    onClick={() => void runAuditForWallet(preset.address, false)}
+                    className={cn(
+                      "h-7 rounded-lg px-2.5 text-xs transition-colors",
+                      isActive
+                        ? "bg-primary font-medium text-primary-foreground"
+                        : "bg-secondary text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    {preset.shortTag}
+                  </button>
+                );
+              })}
+            </div>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="rounded-lg border border-[#d9481e]/35 bg-[#fff5f2] px-3.5 py-2 text-xs text-[#b73408]"
+              >
+                {errorMsg}
+              </div>
+            )}
+
+            {lastWatchDiff && (
+              <div className="rounded-lg border border-border bg-card px-3.5 py-2 text-xs text-foreground">
+                <span className="font-medium">Watch check:</span>{" "}
+                {lastWatchDiff.alerts[0]?.message}
+              </div>
+            )}
+          </div>
+
+          {/* Tab 1: Main Console (Asymmetric Open Stage + ONE Sticky Elevated Card) */}
+          <TabsContent value="console" className="mt-0">
+            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_392px] lg:gap-11">
+              <div className="flex min-w-0 flex-col gap-7">
+                {/* Editorial Verdict Headline + Hairline-Divided Telemetry (Zero 4-Box KPI Grid) */}
+                <NumberFlowGroup>
+                  <div className="flex flex-col gap-5">
+                    <div className="flex flex-col gap-2">
+                      <div className="flex flex-wrap items-baseline gap-2.5 text-xs">
+                        <span className="text-muted-foreground">
+                          Autonomous counterparty verdict
+                        </span>
+                        <span className={cn("font-semibold", verdictAccent)}>
+                          {evaluatedReport.overallVerdict}
+                        </span>
+                      </div>
+
+                      <h1 className="max-w-2xl text-[26px] font-medium leading-[1.2] tracking-[-0.03em] text-foreground sm:text-[32px]">
+                        {evaluatedReport.headline}
+                      </h1>
+
+                      <p className="max-w-2xl text-sm leading-relaxed text-muted-foreground">
+                        {evaluatedReport.summary}
+                      </p>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-y-4 border-y border-border py-4 sm:grid-cols-4 sm:divide-x sm:divide-border">
+                      <div className="flex flex-col gap-1 sm:pr-5">
+                        <span className="text-xs text-muted-foreground">
+                          Portfolio value
+                        </span>
+                        <span className="text-lg font-medium tabular-nums text-foreground">
+                          <NumberFlow
+                            value={portfolioCompact.value}
+                            prefix="$"
+                            suffix={portfolioCompact.suffix}
+                            format={{
+                              minimumFractionDigits: portfolioCompact.decimals,
+                              maximumFractionDigits: portfolioCompact.decimals,
+                            }}
+                          />
+                        </span>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {evaluatedReport.totalHoldingsCount} holdings
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col gap-1 sm:px-5">
+                        <span className="text-xs text-muted-foreground">
+                          Audited exposure
+                        </span>
+                        <span className="text-lg font-medium tabular-nums text-foreground">
+                          <NumberFlow
+                            value={exposureCompact.value}
+                            prefix="$"
+                            suffix={exposureCompact.suffix}
+                            format={{
+                              minimumFractionDigits: exposureCompact.decimals,
+                              maximumFractionDigits: exposureCompact.decimals,
+                            }}
+                          />
+                        </span>
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {evaluatedReport.auditedTokens.length} volatile SPL
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col gap-1 sm:px-5">
+                        <span className="text-xs text-muted-foreground">
+                          Whales exiting
+                        </span>
+                        <span
+                          className={cn(
+                            "text-lg font-medium tabular-nums",
+                            evaluatedReport.exitedWhalesTotal > 0
+                              ? "text-[#b73408]"
+                              : "text-foreground"
+                          )}
+                        >
+                          {evaluatedReport.exitedWhalesTotal} /{" "}
+                          {evaluatedReport.auditedWhalesTotal}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          Hop 3 self-audited
+                        </span>
+                      </div>
+
+                      <div className="flex flex-col gap-1 sm:pl-5">
+                        <span className="text-xs text-muted-foreground">
+                          Peak DEX impact
+                        </span>
+                        <span className="text-lg font-medium tabular-nums text-foreground">
+                          {fmtPct(evaluatedReport.maxDexImpactPct, {
+                            decimals: 1,
+                          })}
+                        </span>
+                        <span className="text-xs text-muted-foreground">
+                          vs top pool reserves
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                </NumberFlowGroup>
+
+                {/* Interactive 3-Hop Counterparty Flow Canvas */}
+                <CounterpartyGraph
+                  report={evaluatedReport}
+                  selectedMint={activeToken?.mint ?? ""}
+                  selectedWhaleAddress={activeWhale?.address ?? null}
+                  onSelectToken={handleSelectToken}
+                  onSelectWhale={handleSelectWhale}
+                />
+
+                {/* 7-Day Holder Velocity + DEX Depth & CoinGecko Insight */}
+                <TokenDetailPanel token={activeToken} />
+
+                {/* Audited Positions Ledger */}
+                <PositionsTable
+                  tokens={evaluatedReport.auditedTokens}
+                  selectedMint={activeToken?.mint ?? ""}
+                  onSelectToken={handleSelectToken}
+                />
+              </div>
+
+              {/* Right Sticky Elevated Card (THE ONLY sticky card on Warm Stone) */}
+              <div className="hidden lg:sticky lg:top-20 lg:block">
+                <RightInspectorRail
+                  report={evaluatedReport}
+                  activeToken={activeToken}
+                  activeWhale={activeWhale}
+                  onOpenBlinkModal={() => setBlinkOpen(true)}
+                  onOpenSquadsModal={() => setSquadsOpen(true)}
+                />
+              </div>
+            </div>
+          </TabsContent>
+
+          {/* Tab 2: Grounded Provenance Trace */}
+          <TabsContent value="trace" className="mt-0">
+            <TraceView
+              trace={evaluatedReport.trace}
+              auditedAtIso={evaluatedReport.auditedAtIso}
+            />
+          </TabsContent>
+
+          {/* Tab 3: Deterministic Policy Engine & Armed Actions */}
+          <TabsContent value="policy" className="mt-0">
+            <PolicyActionsView
+              policy={policy}
+              onChangePolicy={setPolicy}
+              evaluatedTokens={evaluatedReport.auditedTokens}
+              proposal={evaluatedReport.squadsProposal}
+              onOpenBlinkModal={() => setBlinkOpen(true)}
+            />
+          </TabsContent>
+
+          {/* Tab 4: CLI & stdio MCP Server */}
+          <TabsContent value="mcp" className="mt-0">
+            <CliMcpView activeWallet={evaluatedReport.walletAddress} />
+          </TabsContent>
+
+          <Separator className="mt-12 mb-6" />
+
+          <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+            <span>
+              Data via CoinGecko API and Solana Mainnet RPC. Autonomous 4-hop
+              policy engine requires zero external LLM keys.
+            </span>
+            <span>Built by kakarot.sh (@0xkakarotsh)</span>
+          </footer>
+        </main>
+      </Tabs>
+
+      {/* Mobile Inspector Sheet */}
+      <Sheet open={mobileRailOpen} onOpenChange={setMobileRailOpen}>
+        <SheetContent
+          side="right"
+          className="w-full max-w-[390px] border-l border-border bg-card p-0"
+        >
+          <SheetHeader className="sr-only">
+            <SheetTitle>Counterparty Dossier</SheetTitle>
+            <SheetDescription>
+              Hop 3 whale self-audit, provenance trace, and Solana action armer
+            </SheetDescription>
+          </SheetHeader>
+          <RightInspectorRail
+            report={evaluatedReport}
+            activeToken={activeToken}
+            activeWhale={activeWhale}
+            onOpenBlinkModal={() => {
+              setMobileRailOpen(false);
+              setBlinkOpen(true);
+            }}
+            onOpenSquadsModal={() => {
+              setMobileRailOpen(false);
+              setSquadsOpen(true);
+            }}
+            className="rounded-none border-0 shadow-none"
+          />
+        </SheetContent>
+      </Sheet>
+
+      <ActionModals
+        report={evaluatedReport}
+        proposal={evaluatedReport.squadsProposal}
+        blinkOpen={blinkOpen}
+        onBlinkOpenChange={setBlinkOpen}
+        squadsOpen={squadsOpen}
+        onSquadsOpenChange={setSquadsOpen}
+      />
+    </div>
+  );
+}

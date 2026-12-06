@@ -1,36 +1,87 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# Wake
 
-## Getting Started
+Autonomous 4-hop wallet-to-whale counterparty intelligence agent for Solana.
 
-First, run the development server:
+Wake runs as a live **Web Agent Console**, a headless **CLI agent** (with autonomous watch-mode diff alerts), and a **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. Zero external LLM API keys are required: all verdicts, Solana Actions v2.2.1 Blinks, and Squads v4 unwind proposal drafts are deterministically grounded in live CoinGecko Pro API and Solana Mainnet RPC telemetry.
+
+Data via CoinGecko API and Solana Mainnet RPC.
+
+## How the Autonomous 4-Hop Loop Works
+
+1. **Hop 1 (Target Wallet & Mainnet Telemetry):** Fetches `/onchain/wallets/{address}/balances?networks=solana`, `/onchain/wallets/{address}/pnl?networks=solana`, and live Solana Mainnet RPC `getEpochInfo()` (`@solana/web3.js`). Filters stablecoins and dust to prioritize volatile SPL exposure.
+2. **Hop 2 (Counterparty Discovery, Liquidity Depth & Insights):** For each audited volatile holding, queries `/onchain/networks/solana/tokens/{mint}/top_traders` (with automatic fallback to `/top_holders` if a legacy mint returns HTTP 404), `/top_holders`, `/holders_chart?days=7`, `/pools` (`reserve_in_usd` exit impact), and `/insights`.
+3. **Hop 3 (Counterparty Whale Self-Audit):** Audits each top profitable counterparty whale's **own** `/onchain/wallets/{whale}/pnl?networks=solana`, `/balances?networks=solana`, and `/onchain/networks/solana/wallets/{whale}/trades` to determine whether smart money sharing your exact positions is `EXITED`, `TRIMMING`, `HOLDING`, or `ACCUMULATING`.
+4. **Hop 4 (Deterministic Policy & Solana Action Arming):** Evaluates configurable thresholds (whale exit ratio, top-10 concentration, DEX pool impact, 7-day holder bleed), emits a grounded verdict (`HOLD`, `WATCH`, `TRIM`, `UNWIND`) with full endpoint-by-endpoint trace provenance, and arms a Solana Actions v2.2.1 Blink (`/api/actions/unwind`, `/actions.json`) plus a deterministic Squads v4 multisig unwind proposal JSON stamped with a SHA-256 audit hash.
+
+## Quickstart
+
+### 1. Install & Configure
+
+```bash
+npm install
+cp .env.example .env.local
+# Add your CoinGecko Pro / Analyst key to .env.local:
+# COINGECKO_API_KEY=CG-...
+```
+
+### 2. Run the Web Agent Console
 
 ```bash
 npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
+# Open http://localhost:3000
 ```
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+### 3. Run the Headless Autonomous CLI Agent
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+```bash
+# Single 4-hop audit on any Solana wallet
+npm run agent -- --wallet 4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+# Autonomous 60-second watch loop + Squads v4 proposal JSON export
+npm run agent -- --wallet 4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS --watch 60 --squads-out ./squads-proposal.json
 
-## Learn More
+# Machine-readable JSON output
+npm run agent -- --wallet 8sLbNZoA1cfnvMJLPfp98ZLAnFSYCFApfJKMbiXNLwxj --json
+```
 
-To learn more about Next.js, take a look at the following resources:
+### 4. Attach the stdio MCP Server (Claude Desktop / Cursor)
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
+Start directly with `npm run mcp`, or add to your MCP client config:
 
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
+```json
+{
+  "mcpServers": {
+    "wake": {
+      "command": "npx",
+      "args": ["tsx", "src/mcp/server.ts"],
+      "cwd": "/path/to/wake",
+      "env": {
+        "COINGECKO_API_KEY": "${COINGECKO_API_KEY}"
+      }
+    }
+  }
+}
+```
 
-## Deploy on Vercel
+Exposed MCP tools:
+- `audit_wallet_counterparties`: Full 4-hop audit with trace provenance and armed Solana payloads.
+- `inspect_token_whales`: Detailed whale exit audit, 7D holder velocity, and DEX reserves for a mint.
+- `build_unwind_proposal`: Deterministic Squads v4 proposal JSON + Solana Blink URL.
+- `watch_wallet_diff`: Re-audits live and computes escalation diffs against the previous snapshot.
 
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
+## Solana Actions & API Routes
 
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `GET /api/audit?wallet=<SOLANA_ADDRESS>`
+- `GET /api/health`
+- `GET /actions.json` (Solana Actions v2.2.1 manifest)
+- `GET | POST | OPTIONS /api/actions/unwind` (Solana Actions v2.2.1 Blink returning a base64 v0 Solana transaction envelope)
+
+## Verification
+
+```bash
+npm test
+npm run lint
+npm run build
+```
+
+Built by `kakarot.sh` (`@0xkakarotsh`). Data via CoinGecko API and Solana Mainnet RPC.
