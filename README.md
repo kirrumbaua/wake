@@ -1,10 +1,24 @@
 # Wake
 
-Autonomous 4-stage wallet-to-trader counterparty intelligence agent for Solana.
+**Autonomous 4-stage wallet-to-trader counterparty intelligence agent for Solana.**
+
+- **Live App:** [https://wake-green.vercel.app](https://wake-green.vercel.app)
+- **Live Solana Actions Blink:** [https://wake-green.vercel.app/api/actions/unwind](https://wake-green.vercel.app/api/actions/unwind)
+- **Source Repository:** [https://github.com/kirrumbaua/wake](https://github.com/kirrumbaua/wake)
 
 Wake runs as a live **Web Agent Console** (with 1-click Phantom/Solflare wallet audit and executable Jupiter Swap v1 unwinds), a headless **CLI agent** (with autonomous watch-mode diff alerts), and a **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. Zero external LLM API keys are required: all verdicts, Jupiter unwind swaps, Solana Actions v2.2.1 Blinks, and Squads v4 unwind proposal drafts are deterministically grounded in live CoinGecko API and Solana Mainnet RPC telemetry.
 
 Data via CoinGecko API and Solana Mainnet RPC.
+
+## Screenshots
+
+| Console & Counterparty Trail | 7-Day Holder Velocity & DEX Exit Liquidity |
+|---|---|
+| ![Wake Console and Counterparty Trail](docs/screenshots/01_console_counterparty_trail.png) | ![Wake Holder Velocity and DEX Depth](docs/screenshots/02_holder_velocity_dex_depth.png) |
+
+| Jupiter Swap v1 Split-Tranche Unwind Simulation | Deterministic Policy Sliders & Squads v4 Proposal |
+|---|---|
+| ![Wake Jupiter Split-Tranche Unwind Simulation](docs/screenshots/03_jupiter_split_tranche_unwind.png) | ![Wake Deterministic Policy and Squads v4 Proposal](docs/screenshots/04_policy_squads_v4.png) |
 
 ## How the 4-Stage Audit Pipeline Works
 
