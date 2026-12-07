@@ -40,7 +40,7 @@ export function TraceView({ trace, auditedAtIso }: TraceViewProps) {
           </h1>
           <p className="text-sm text-muted-foreground">
             Every figure in this audit maps directly to one of {trace.length}{" "}
-            CoinGecko Pro and Solana Mainnet RPC calls logged at{" "}
+            CoinGecko API and Solana Mainnet RPC calls logged at{" "}
             {new Date(auditedAtIso).toLocaleTimeString("en-US", {
               hour: "2-digit",
               minute: "2-digit",

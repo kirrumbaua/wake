@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowUpRight, ExternalLink, FileJson, Zap } from "lucide-react";
+import { ArrowRightLeft, ArrowUpRight, ExternalLink, FileJson, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { fmtUsd, shortAddr } from "@/lib/agent/format";
@@ -16,6 +16,7 @@ interface RightInspectorRailProps {
   report: WalletAuditReport;
   activeToken: AuditedTokenReport | null;
   activeWhale: CounterpartyWhaleAudit | null;
+  onOpenUnwindModal: () => void;
   onOpenBlinkModal: () => void;
   onOpenSquadsModal: () => void;
   className?: string;
@@ -25,6 +26,7 @@ export function RightInspectorRail({
   report,
   activeToken,
   activeWhale,
+  onOpenUnwindModal,
   onOpenBlinkModal,
   onOpenSquadsModal,
   className,
@@ -236,12 +238,23 @@ export function RightInspectorRail({
           </span>
         </div>
 
+        <Button
+          type="button"
+          size="sm"
+          onClick={onOpenUnwindModal}
+          className="h-9 w-full gap-1.5 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
+        >
+          <ArrowRightLeft className="size-3.5" strokeWidth={1.5} />
+          Jupiter Unwind Swap
+        </Button>
+
         <div className="grid grid-cols-2 gap-2">
           <Button
             type="button"
+            variant="outline"
             size="sm"
             onClick={onOpenBlinkModal}
-            className="h-9 gap-1.5 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
+            className="h-8 gap-1.5 border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
           >
             <Zap className="size-3.5" strokeWidth={1.5} />
             Arm Blink
@@ -251,7 +264,7 @@ export function RightInspectorRail({
             variant="outline"
             size="sm"
             onClick={onOpenSquadsModal}
-            className="h-9 gap-1.5 border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
+            className="h-8 gap-1.5 border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
           >
             <FileJson className="size-3.5" strokeWidth={1.5} />
             Squads JSON

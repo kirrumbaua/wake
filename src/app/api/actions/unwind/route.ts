@@ -97,7 +97,15 @@ export async function GET(req: NextRequest) {
           ],
         },
       },
-      { status: 200, headers: ACTION_HEADERS }
+      {
+        status: 200,
+        headers: {
+          ...ACTION_HEADERS,
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+          "Vercel-CDN-Cache-Control":
+            "public, s-maxage=30, stale-while-revalidate=60",
+        },
+      }
     );
   } catch (err) {
     return NextResponse.json(
@@ -160,7 +168,13 @@ export async function POST(req: NextRequest) {
         transaction: serialized,
         message: `Wake armed ${pct}% unwind intent for ${symbol} grounded in live CoinGecko counterparty telemetry.`,
       },
-      { status: 200, headers: ACTION_HEADERS }
+      {
+        status: 200,
+        headers: {
+          ...ACTION_HEADERS,
+          "Cache-Control": "no-store",
+        },
+      }
     );
   } catch (err) {
     return NextResponse.json(

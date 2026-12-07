@@ -33,6 +33,7 @@ import {
 import { WALLET_PRESETS } from "@/lib/agent/presets";
 import { buildBlinkUnwindUrl } from "@/lib/agent/squads";
 import { diffAuditSnapshots } from "@/lib/agent/watch";
+import { useSolanaWallet } from "@/lib/solanaWallet";
 import {
   DEFAULT_POLICY,
   type AuditDiffReport,
@@ -89,7 +90,10 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
   );
   const [blinkOpen, setBlinkOpen] = useState(false);
   const [squadsOpen, setSquadsOpen] = useState(false);
+  const [unwindOpen, setUnwindOpen] = useState(false);
   const [mobileRailOpen, setMobileRailOpen] = useState(false);
+
+  const wallet = useSolanaWallet();
 
   // Re-evaluate verdicts live in client whenever user drags Policy thresholds
   const evaluatedReport = useMemo<WalletAuditReport>(() => {
@@ -197,6 +201,17 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
     );
   }, [evaluatedReport.auditedTokens, selectedMint]);
 
+  const priorityToken = useMemo<AuditedTokenReport | null>(() => {
+    return (
+      evaluatedReport.auditedTokens.find(
+        (t) => t.mint === evaluatedReport.topActionMint
+      ) ??
+      activeToken ??
+      evaluatedReport.auditedTokens[0] ??
+      null
+    );
+  }, [evaluatedReport.auditedTokens, evaluatedReport.topActionMint, activeToken]);
+
   const activeWhale = useMemo<CounterpartyWhaleAudit | null>(() => {
     if (!activeToken) return null;
     return (
@@ -275,6 +290,28 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
     return () => clearInterval(timer);
   }, [autoWatch, report.walletAddress, runAuditForWallet]);
 
+  async function handleAuditMyWallet() {
+    if (wallet.address) {
+      setWalletInput(wallet.address);
+      await runAuditForWallet(wallet.address, false);
+      return;
+    }
+    const res = await wallet.connect();
+    if (!res.ok) {
+      setErrorMsg(res.reason);
+      return;
+    }
+    setWalletInput(res.address);
+    await runAuditForWallet(res.address, false);
+  }
+
+  async function handleConnectOnly() {
+    const res = await wallet.connect();
+    if (!res.ok) {
+      setErrorMsg(res.reason);
+    }
+  }
+
   function handleSelectToken(mint: string) {
     setSelectedMint(mint);
     const tok = evaluatedReport.auditedTokens.find((t) => t.mint === mint);
@@ -311,6 +348,10 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           solanaSlot={evaluatedReport.solanaSlot}
           isLoading={isLoading}
           traceCount={evaluatedReport.trace.length}
+          connectedWallet={wallet.address}
+          connectingWallet={wallet.connecting}
+          onAuditMyWallet={() => void handleAuditMyWallet()}
+          onDisconnectWallet={() => void wallet.disconnect()}
           onRunAudit={() => void runAuditForWallet(walletInput, true)}
           onOpenMobileRail={() => setMobileRailOpen(true)}
         />
@@ -539,6 +580,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                   report={evaluatedReport}
                   activeToken={activeToken}
                   activeWhale={activeWhale}
+                  onOpenUnwindModal={() => setUnwindOpen(true)}
                   onOpenBlinkModal={() => setBlinkOpen(true)}
                   onOpenSquadsModal={() => setSquadsOpen(true)}
                 />
@@ -557,10 +599,16 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           {/* Tab 3: Deterministic Policy Engine & Armed Actions */}
           <TabsContent value="policy" className="mt-0">
             <PolicyActionsView
+              auditedWallet={evaluatedReport.walletAddress}
               policy={policy}
               onChangePolicy={setPolicy}
               evaluatedTokens={evaluatedReport.auditedTokens}
+              priorityToken={priorityToken}
               proposal={evaluatedReport.squadsProposal}
+              connectedWallet={wallet.address}
+              connectingWallet={wallet.connecting}
+              onConnectWallet={() => void handleConnectOnly()}
+              onExecuteSwap={wallet.executeSwapTransaction}
               onOpenBlinkModal={() => setBlinkOpen(true)}
             />
           </TabsContent>
@@ -598,6 +646,10 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
             report={evaluatedReport}
             activeToken={activeToken}
             activeWhale={activeWhale}
+            onOpenUnwindModal={() => {
+              setMobileRailOpen(false);
+              setUnwindOpen(true);
+            }}
             onOpenBlinkModal={() => {
               setMobileRailOpen(false);
               setBlinkOpen(true);
@@ -613,7 +665,14 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
       <ActionModals
         report={evaluatedReport}
+        priorityToken={priorityToken}
         proposal={evaluatedReport.squadsProposal}
+        connectedWallet={wallet.address}
+        connectingWallet={wallet.connecting}
+        onConnectWallet={() => void handleConnectOnly()}
+        onExecuteSwap={wallet.executeSwapTransaction}
+        unwindOpen={unwindOpen}
+        onUnwindOpenChange={setUnwindOpen}
         blinkOpen={blinkOpen}
         onBlinkOpenChange={setBlinkOpen}
         squadsOpen={squadsOpen}

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy, Download, ExternalLink, Play } from "lucide-react";
+import { JupiterUnwindPanel } from "@/components/JupiterUnwindPanel";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -10,11 +11,24 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
-import type { SquadsUnwindProposal, WalletAuditReport } from "@/lib/agent/types";
+import type {
+  AuditedTokenReport,
+  SquadsUnwindProposal,
+  WalletAuditReport,
+} from "@/lib/agent/types";
 
 interface ActionModalsProps {
   report: WalletAuditReport;
+  priorityToken: AuditedTokenReport | null;
   proposal: SquadsUnwindProposal | null;
+  connectedWallet: string | null;
+  connectingWallet: boolean;
+  onConnectWallet: () => void;
+  onExecuteSwap: (
+    swapTransactionBase64: string
+  ) => Promise<{ signature: string; explorerUrl: string }>;
+  unwindOpen: boolean;
+  onUnwindOpenChange: (open: boolean) => void;
   blinkOpen: boolean;
   onBlinkOpenChange: (open: boolean) => void;
   squadsOpen: boolean;
@@ -23,7 +37,14 @@ interface ActionModalsProps {
 
 export function ActionModals({
   report,
+  priorityToken,
   proposal,
+  connectedWallet,
+  connectingWallet,
+  onConnectWallet,
+  onExecuteSwap,
+  unwindOpen,
+  onUnwindOpenChange,
   blinkOpen,
   onBlinkOpenChange,
   squadsOpen,
@@ -96,6 +117,32 @@ export function ActionModals({
 
   return (
     <>
+      <Dialog open={unwindOpen} onOpenChange={onUnwindOpenChange}>
+        <DialogContent className="border-border bg-card text-foreground sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="text-base font-medium">
+              Jupiter Swap v1 Mainnet Unwind
+            </DialogTitle>
+            <DialogDescription className="text-xs text-muted-foreground">
+              Build and simulate a live Solana Mainnet v0 unwind swap via
+              Jupiter Swap v1, or sign and broadcast directly with Phantom or
+              Solflare.
+            </DialogDescription>
+          </DialogHeader>
+
+          <JupiterUnwindPanel
+            auditedWallet={report.walletAddress}
+            targetToken={priorityToken}
+            proposal={proposal}
+            connectedWallet={connectedWallet}
+            connectingWallet={connectingWallet}
+            onConnectWallet={onConnectWallet}
+            onExecuteSwap={onExecuteSwap}
+            compact
+          />
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={blinkOpen} onOpenChange={onBlinkOpenChange}>
         <DialogContent className="border-border bg-card text-foreground sm:max-w-xl">
           <DialogHeader>
@@ -103,7 +150,7 @@ export function ActionModals({
               Solana Actions v2.2.1 Unwind Blink
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Grounded in live CoinGecko Pro counterparty audit data. Supports
+              Grounded in live CoinGecko API counterparty audit data. Supports
               GET metadata, OPTIONS CORS preflight, and POST Solana v0
               transaction construction.
             </DialogDescription>
@@ -185,7 +232,7 @@ export function ActionModals({
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
               Deterministic proposal draft stamped with SHA-256 audit hash and
-              every CoinGecko Pro provenance endpoint.
+              every CoinGecko API provenance endpoint.
             </DialogDescription>
           </DialogHeader>
 

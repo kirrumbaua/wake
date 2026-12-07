@@ -45,11 +45,17 @@ export async function GET(req: NextRequest) {
       bypassCache,
     });
 
+    const cacheHeaders: Record<string, string> = bypassCache
+      ? { "Cache-Control": "no-store" }
+      : {
+          "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+          "Vercel-CDN-Cache-Control":
+            "public, s-maxage=30, stale-while-revalidate=60",
+        };
+
     return NextResponse.json(report, {
       status: 200,
-      headers: {
-        "Cache-Control": "no-store",
-      },
+      headers: cacheHeaders,
     });
   } catch (err) {
     return NextResponse.json(

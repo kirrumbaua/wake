@@ -62,7 +62,7 @@ export function TokenDetailPanel({ token }: TokenDetailPanelProps) {
               {token.symbol} 7-day holder base
             </h3>
             <p className="text-xs text-muted-foreground">
-              Live CoinGecko Pro holder trajectory
+              Live CoinGecko API holder trajectory
             </p>
           </div>
 

@@ -1,10 +1,11 @@
 "use client";
 
-import { PanelRightOpen, Play, RefreshCw } from "lucide-react";
+import { PanelRightOpen, Play, RefreshCw, Wallet, X } from "lucide-react";
 import { WakeLockup } from "@/components/WakeMark";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { shortAddr } from "@/lib/agent/format";
 
 export type WakeTab = "console" | "trace" | "policy" | "mcp";
 
@@ -12,6 +13,10 @@ interface TopBarProps {
   solanaSlot: number | null;
   isLoading: boolean;
   traceCount: number;
+  connectedWallet: string | null;
+  connectingWallet: boolean;
+  onAuditMyWallet: () => void;
+  onDisconnectWallet: () => void;
   onRunAudit: () => void;
   onOpenMobileRail: () => void;
 }
@@ -20,6 +25,10 @@ export function TopBar({
   solanaSlot,
   isLoading,
   traceCount,
+  connectedWallet,
+  connectingWallet,
+  onAuditMyWallet,
+  onDisconnectWallet,
   onRunAudit,
   onOpenMobileRail,
 }: TopBarProps) {
@@ -57,18 +66,51 @@ export function TopBar({
           </TabsList>
         </div>
 
-        <div className="flex shrink-0 items-center gap-3">
-          <div className="hidden items-center gap-2.5 text-xs tabular-nums text-muted-foreground lg:flex">
-            <span>CoinGecko Pro</span>
-            {solanaSlot !== null && (
-              <>
-                <Separator orientation="vertical" className="h-3.5" />
+        <div className="flex shrink-0 items-center gap-2.5">
+          {solanaSlot !== null && (
+            <>
+              <div className="hidden items-center text-xs tabular-nums text-muted-foreground lg:flex">
                 <span>Slot {solanaSlot.toLocaleString("en-US")}</span>
-              </>
+              </div>
+              <Separator
+                orientation="vertical"
+                className="hidden h-4 lg:block"
+              />
+            </>
+          )}
+
+          <div className="flex items-center gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={onAuditMyWallet}
+              disabled={isLoading || connectingWallet}
+              className="h-8 gap-1.5 border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+            >
+              <Wallet className="size-3.5" strokeWidth={1.5} />
+              <span>
+                {connectingWallet
+                  ? "Connecting"
+                  : connectedWallet
+                    ? shortAddr(connectedWallet, 4, 4)
+                    : "Audit my wallet"}
+              </span>
+            </Button>
+
+            {connectedWallet && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={onDisconnectWallet}
+                aria-label="Disconnect Solana wallet"
+                className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
+              >
+                <X className="size-3.5" strokeWidth={1.5} />
+              </Button>
             )}
           </div>
-
-          <Separator orientation="vertical" className="hidden h-4 lg:block" />
 
           <Button
             type="button"

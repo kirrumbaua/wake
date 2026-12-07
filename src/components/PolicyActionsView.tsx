@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Check, Copy, RotateCcw, Zap } from "lucide-react";
+import { JupiterUnwindPanel } from "@/components/JupiterUnwindPanel";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
@@ -15,18 +16,32 @@ import {
 import { cn } from "@/lib/utils";
 
 interface PolicyActionsViewProps {
+  auditedWallet: string;
   policy: PolicyThresholds;
   onChangePolicy: (next: PolicyThresholds) => void;
   evaluatedTokens: AuditedTokenReport[];
+  priorityToken: AuditedTokenReport | null;
   proposal: SquadsUnwindProposal | null;
+  connectedWallet: string | null;
+  connectingWallet: boolean;
+  onConnectWallet: () => void;
+  onExecuteSwap: (
+    swapTransactionBase64: string
+  ) => Promise<{ signature: string; explorerUrl: string }>;
   onOpenBlinkModal: () => void;
 }
 
 export function PolicyActionsView({
+  auditedWallet,
   policy,
   onChangePolicy,
   evaluatedTokens,
+  priorityToken,
   proposal,
+  connectedWallet,
+  connectingWallet,
+  onConnectWallet,
+  onExecuteSwap,
   onOpenBlinkModal,
 }: PolicyActionsViewProps) {
   const [copied, setCopied] = useState(false);
@@ -226,47 +241,59 @@ export function PolicyActionsView({
           </div>
         </div>
 
-        {/* Right: Live Squads v4 Proposal JSON + Blink Armer */}
-        <div className="flex flex-col gap-4">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-medium text-foreground">
-              Squads v4 unwind proposal draft
-            </h2>
-            <div className="flex items-center gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                onClick={onOpenBlinkModal}
-                className="h-8 gap-1.5 border-border bg-card text-xs"
-              >
-                <Zap className="size-3.5" strokeWidth={1.5} />
-                Test Blink
-              </Button>
-              <Button
-                type="button"
-                size="sm"
-                onClick={copyJson}
-                className="h-8 gap-1.5 text-xs"
-              >
-                {copied ? (
-                  <>
-                    <Check className="size-3.5" />
-                    Copied
-                  </>
-                ) : (
-                  <>
-                    <Copy className="size-3.5" />
-                    Copy JSON
-                  </>
-                )}
-              </Button>
-            </div>
-          </div>
+        {/* Right: Executable Jupiter Unwind + Live Squads v4 Proposal JSON */}
+        <div className="flex flex-col gap-5">
+          <JupiterUnwindPanel
+            auditedWallet={auditedWallet}
+            targetToken={priorityToken}
+            proposal={proposal}
+            connectedWallet={connectedWallet}
+            connectingWallet={connectingWallet}
+            onConnectWallet={onConnectWallet}
+            onExecuteSwap={onExecuteSwap}
+          />
 
-          <pre className="max-h-[480px] overflow-auto rounded-2xl border border-border bg-card p-5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-all">
-            {proposalJson}
-          </pre>
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-medium text-foreground">
+                Squads v4 unwind proposal draft
+              </h2>
+              <div className="flex items-center gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={onOpenBlinkModal}
+                  className="h-8 gap-1.5 border-border bg-card text-xs"
+                >
+                  <Zap className="size-3.5" strokeWidth={1.5} />
+                  Test Blink
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={copyJson}
+                  className="h-8 gap-1.5 text-xs"
+                >
+                  {copied ? (
+                    <>
+                      <Check className="size-3.5" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="size-3.5" />
+                      Copy JSON
+                    </>
+                  )}
+                </Button>
+              </div>
+            </div>
+
+            <pre className="max-h-[420px] overflow-auto rounded-2xl border border-border bg-card p-5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-all">
+              {proposalJson}
+            </pre>
+          </div>
         </div>
       </div>
     </section>

@@ -18,7 +18,7 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Wake | Autonomous Solana Counterparty Agent",
   description:
-    "Multi-hop autonomous wallet-to-whale counterparty intelligence for Solana. Powered live by CoinGecko Pro API and Solana Mainnet RPC.",
+    "Multi-hop autonomous wallet-to-whale counterparty intelligence for Solana. Powered live by CoinGecko API and Solana Mainnet RPC.",
   icons: {
     icon: "/favicon.svg",
   },

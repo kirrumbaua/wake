@@ -12,7 +12,7 @@ const MCP_TOOLS = [
   {
     name: "audit_wallet_counterparties",
     args: "{ wallet, maxTokens?, whaleExitRatioPct? }",
-    desc: "Executes the full 4-hop autonomous CoinGecko Pro wallet-to-whale audit and returns grounded verdicts, Hop 3 whale dossiers, provenance trace, and armed Blink/Squads payloads.",
+    desc: "Executes the full 4-hop autonomous CoinGecko API wallet-to-whale audit and returns grounded verdicts, Hop 3 whale dossiers, provenance trace, and armed Blink/Squads payloads.",
   },
   {
     name: "inspect_token_whales",
