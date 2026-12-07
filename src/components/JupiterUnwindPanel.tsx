@@ -10,6 +10,7 @@ import { cn } from "@/lib/utils";
 
 interface JupiterUnwindPanelProps {
   auditedWallet: string;
+  auditedTokens: AuditedTokenReport[];
   targetToken: AuditedTokenReport | null;
   proposal: SquadsUnwindProposal | null;
   connectedWallet: string | null;
@@ -25,6 +26,7 @@ const PCT_OPTIONS = [25, 50, 100] as const;
 
 export function JupiterUnwindPanel({
   auditedWallet,
+  auditedTokens,
   targetToken,
   proposal,
   connectedWallet,
@@ -40,6 +42,9 @@ export function JupiterUnwindPanel({
         ? targetToken.suggestedUnwindPct
         : 50;
 
+  const [selectedTokenMint, setSelectedTokenMint] = useState<string>(
+    targetToken?.mint ?? auditedTokens[0]?.mint ?? proposal?.tokenMint ?? ""
+  );
   const [unwindPct, setUnwindPct] = useState<number>(defaultPct);
   const [loading, setLoading] = useState(false);
   const [executing, setExecuting] = useState(false);
@@ -50,17 +55,23 @@ export function JupiterUnwindPanel({
     explorerUrl: string;
   } | null>(null);
 
-  const mint = targetToken?.mint ?? proposal?.tokenMint ?? "";
-  const symbol = targetToken?.symbol ?? proposal?.tokenSymbol ?? "TOKEN";
+  const activeUnwindToken =
+    auditedTokens.find((t) => t.mint === selectedTokenMint) ??
+    targetToken ??
+    auditedTokens[0] ??
+    null;
+
+  const mint = activeUnwindToken?.mint ?? proposal?.tokenMint ?? "";
+  const symbol = activeUnwindToken?.symbol ?? proposal?.tokenSymbol ?? "TOKEN";
   const balanceUi =
-    targetToken?.balance ??
+    activeUnwindToken?.balance ??
     (proposal && proposal.unwindPercent > 0
       ? proposal.estimatedAmountToken / (proposal.unwindPercent / 100)
       : 0);
 
   const estimatedTrimUsd =
-    targetToken !== null
-      ? targetToken.valueUsd * (unwindPct / 100)
+    activeUnwindToken !== null
+      ? activeUnwindToken.valueUsd * (unwindPct / 100)
       : proposal?.estimatedValueUsd ?? 0;
 
   const canSimulate = Boolean(mint && balanceUi > 0);
@@ -160,6 +171,35 @@ export function JupiterUnwindPanel({
           ))}
         </div>
       </div>
+
+      {auditedTokens.length > 1 && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] text-muted-foreground">Position:</span>
+          {auditedTokens.map((tok) => {
+            const active = tok.mint === mint;
+            return (
+              <button
+                key={tok.mint}
+                type="button"
+                onClick={() => {
+                  setSelectedTokenMint(tok.mint);
+                  setResult(null);
+                  setErrorMsg(null);
+                  setTxConfirmation(null);
+                }}
+                className={cn(
+                  "h-6 rounded-md px-2 text-[11px] font-medium transition-colors",
+                  active
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-secondary text-muted-foreground hover:text-foreground"
+                )}
+              >
+                {tok.symbol}
+              </button>
+            );
+          })}
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center gap-2">
         <Button

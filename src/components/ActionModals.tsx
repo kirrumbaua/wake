@@ -132,6 +132,7 @@ export function ActionModals({
 
           <JupiterUnwindPanel
             auditedWallet={report.walletAddress}
+            auditedTokens={report.auditedTokens}
             targetToken={priorityToken}
             proposal={proposal}
             connectedWallet={connectedWallet}

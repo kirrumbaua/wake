@@ -28,6 +28,9 @@ export interface JupiterUnwindResponse {
   outputSymbol: "USDC";
   decimals: number;
   unwindPct: number;
+  requestedUnwindPct: number;
+  trancheFallback: boolean;
+  tranchesCount: number;
   inAmountUi: number;
   inAmountAtomic: string;
   outAmountUsdc: number;
@@ -44,6 +47,18 @@ export interface JupiterUnwindResponse {
   simulationError: string | null;
   simulationNote: string | null;
   swapTransaction: string;
+}
+
+export function buildCandidateTranchePcts(requestedPct: number): number[] {
+  const safeReq = clampUnwindPct(requestedPct);
+  const steps = [safeReq, 25, 10, 5, 2, 1];
+  const unique: number[] = [];
+  for (const pct of steps) {
+    if (pct <= safeReq && !unique.includes(pct)) {
+      unique.push(pct);
+    }
+  }
+  return unique;
 }
 
 export function clampUnwindPct(pct: number): number {

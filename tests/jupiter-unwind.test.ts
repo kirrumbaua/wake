@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { POST as postJupiterUnwind } from "@/app/api/jupiter/unwind/route";
 import { POST as postSolanaSend } from "@/app/api/solana/send/route";
 import {
+  buildCandidateTranchePcts,
   buildJupiterQuoteUrl,
   clampSlippageBps,
   clampUnwindPct,
@@ -13,6 +14,12 @@ import {
 } from "@/lib/agent/jupiter";
 
 describe("Jupiter unwind math and API guards", () => {
+  it("builds descending split-tranche fallback schedule for thin pools", () => {
+    expect(buildCandidateTranchePcts(75)).toEqual([75, 25, 10, 5, 2, 1]);
+    expect(buildCandidateTranchePcts(25)).toEqual([25, 10, 5, 2, 1]);
+    expect(buildCandidateTranchePcts(1)).toEqual([1]);
+  });
+
   it("computes atomic unwind quantities accurately across token decimals", () => {
     expect(computeUnwindAtomicAmount(100, 50, 6)).toEqual({
       inAmountUi: 50,

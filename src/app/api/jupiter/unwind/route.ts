@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  buildCandidateTranchePcts,
   buildJupiterQuoteUrl,
   clampSlippageBps,
   clampUnwindPct,
@@ -190,34 +191,49 @@ export async function POST(req: NextRequest) {
       connectedWallet ?? auditedWallet ?? FALLBACK_SIM_WALLET;
 
     const decimals = await resolveMintDecimals(inputMint);
-    const { inAmountUi, inAmountAtomic } = computeUnwindAtomicAmount(
-      balanceUi,
-      unwindPct,
-      decimals
-    );
+    const candidatePcts = buildCandidateTranchePcts(unwindPct);
 
-    const quoteUrl = buildJupiterQuoteUrl({
-      inputMint,
-      outputMint: USDC_MINT,
-      amountAtomic: inAmountAtomic,
-      slippageBps,
-    });
+    let quote: JupiterQuotePayload | null = null;
+    let executedPct = unwindPct;
+    let inAmountUi = 0;
+    let inAmountAtomic = "1";
+    let lastQuoteErr = "No Jupiter route found for this mint";
 
-    const quoteRes = await fetch(quoteUrl, {
-      headers: { Accept: "application/json", "User-Agent": "Wake/1.0" },
-      cache: "no-store",
-    });
-    if (!quoteRes.ok) {
+    for (const pctCandidate of candidatePcts) {
+      const sized = computeUnwindAtomicAmount(balanceUi, pctCandidate, decimals);
+      const quoteUrl = buildJupiterQuoteUrl({
+        inputMint,
+        outputMint: USDC_MINT,
+        amountAtomic: sized.inAmountAtomic,
+        slippageBps,
+      });
+
+      const quoteRes = await fetch(quoteUrl, {
+        headers: { Accept: "application/json", "User-Agent": "Wake/1.0" },
+        cache: "no-store",
+      });
+
+      if (quoteRes.ok) {
+        quote = (await quoteRes.json()) as JupiterQuotePayload;
+        executedPct = pctCandidate;
+        inAmountUi = sized.inAmountUi;
+        inAmountAtomic = sized.inAmountAtomic;
+        break;
+      }
+
       const txt = await quoteRes.text();
-      return NextResponse.json(
-        {
-          error: `Jupiter quote unavailable (HTTP ${quoteRes.status}): ${txt.slice(0, 140)}`,
-        },
-        { status: 502 }
-      );
+      lastQuoteErr = `Jupiter quote unavailable (HTTP ${quoteRes.status}): ${txt.slice(0, 140)}`;
+      if (quoteRes.status !== 400 && !txt.includes("NO_ROUTES_FOUND")) {
+        break;
+      }
     }
 
-    const quote = (await quoteRes.json()) as JupiterQuotePayload;
+    if (!quote) {
+      return NextResponse.json({ error: lastQuoteErr }, { status: 502 });
+    }
+
+    const trancheFallback = executedPct < unwindPct;
+    const tranchesCount = Math.max(1, Math.ceil(unwindPct / executedPct));
     const routeLabels = Array.from(
       new Set(
         (quote.routePlan ?? [])
@@ -257,7 +273,10 @@ export async function POST(req: NextRequest) {
         outputMint: USDC_MINT,
         outputSymbol: "USDC",
         decimals,
-        unwindPct,
+        unwindPct: executedPct,
+        requestedUnwindPct: unwindPct,
+        trancheFallback,
+        tranchesCount,
         inAmountUi,
         inAmountAtomic,
         outAmountUsdc,
@@ -296,11 +315,15 @@ export async function POST(req: NextRequest) {
       if (!simError && rpcSim.err) simError = rpcSim.err;
     }
 
+    const tranchePrefix = trancheFallback
+      ? `Full ${unwindPct}% clip exceeded single-tx pool depth; auto-sized first executable split tranche (${executedPct}% clip, ${tranchesCount} tranches to complete). `
+      : "";
+
     const simulationNote = connectedWallet
       ? simError
-        ? "Connected wallet lacks sufficient token or SOL balance for this unwind size. Route and v0 envelope were verified on Solana Mainnet RPC."
-        : "Connected wallet ready to sign and execute on Solana mainnet."
-      : "Dry-run simulated on Solana Mainnet RPC against the audited wallet. Connect Phantom or Solflare holding this token to sign and execute.";
+        ? `${tranchePrefix}Connected wallet lacks sufficient token or SOL balance for this unwind size. Route and v0 envelope were verified on Solana Mainnet RPC.`
+        : `${tranchePrefix}Connected wallet ready to sign and execute on Solana mainnet.`
+      : `${tranchePrefix}Dry-run simulated on Solana Mainnet RPC against the audited wallet. Connect Phantom or Solflare holding this token to sign and execute.`;
 
     const payload: JupiterUnwindResponse = {
       quoted: true,
@@ -312,7 +335,10 @@ export async function POST(req: NextRequest) {
       outputMint: USDC_MINT,
       outputSymbol: "USDC",
       decimals,
-      unwindPct,
+      unwindPct: executedPct,
+      requestedUnwindPct: unwindPct,
+      trancheFallback,
+      tranchesCount,
       inAmountUi,
       inAmountAtomic,
       outAmountUsdc,

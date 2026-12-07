@@ -245,6 +245,7 @@ export function PolicyActionsView({
         <div className="flex flex-col gap-5">
           <JupiterUnwindPanel
             auditedWallet={auditedWallet}
+            auditedTokens={evaluatedTokens}
             targetToken={priorityToken}
             proposal={proposal}
             connectedWallet={connectedWallet}
