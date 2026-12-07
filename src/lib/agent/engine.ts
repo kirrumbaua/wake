@@ -855,7 +855,7 @@ export async function runAutonomousCounterpartyAudit(
         : "No volatile non-stablecoin positions detected in this wallet";
 
   const summary = prioritizedToken
-    ? `Wake hopped from ${shortAddr(walletAddress)} across ${auditedTokens.length} volatile holdings and audited ${auditedWhalesTotal} shared smart-money wallets. Highest exposure is ${prioritizedToken.symbol} (${fmtUsd(prioritizedToken.valueUsd)}, ${prioritizedToken.verdict}) with ${prioritizedToken.exitedCount + prioritizedToken.trimmingCount} of ${prioritizedToken.counterparties.length} counterparties exiting.`
+    ? `Audited ${shortAddr(walletAddress)} across ${auditedTokens.length} volatile holdings and checked ${auditedWhalesTotal} top trader wallets. Highest exposure is ${prioritizedToken.symbol} (${fmtUsd(prioritizedToken.valueUsd)}, ${prioritizedToken.verdict}) with ${prioritizedToken.exitedCount + prioritizedToken.trimmingCount} of ${prioritizedToken.counterparties.length} counterparties exiting.`
     : `Wallet holds ${fmtUsd(portfolioTotalUsd)} across ${totalHoldingsCount} Solana balances.`;
 
   const auditedAtIso = new Date().toISOString();

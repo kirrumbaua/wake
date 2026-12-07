@@ -321,7 +321,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
   function handleSelectWhale(mint: string, whale: CounterpartyWhaleAudit) {
     setSelectedMint(mint);
     setSelectedWhaleAddr(whale.address);
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+    if (typeof window !== "undefined" && window.innerWidth < 1280) {
       setMobileRailOpen(true);
     }
   }
@@ -366,7 +366,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
               }}
               className="flex flex-wrap items-center gap-2.5"
             >
-              <div className="relative min-w-[260px] flex-1">
+              <div className="relative min-w-0 flex-1 basis-[240px]">
                 <Search
                   className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
                   strokeWidth={1.5}
@@ -450,9 +450,9 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
             )}
           </div>
 
-          {/* Tab 1: Main Console (Asymmetric Open Stage + ONE Sticky Elevated Card) */}
+          {/* Tab 1: Main Console (Asymmetric Open Stage + ONE Sticky Elevated Card at xl) */}
           <TabsContent value="console" className="mt-0">
-            <div className="grid grid-cols-1 items-start gap-8 lg:grid-cols-[minmax(0,1fr)_392px] lg:gap-11">
+            <div className="grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_372px] xl:gap-10">
               <div className="flex min-w-0 flex-col gap-7">
                 {/* Editorial Verdict Headline + Hairline-Divided Telemetry (Zero 4-Box KPI Grid) */}
                 <NumberFlowGroup>
@@ -533,7 +533,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                           {evaluatedReport.auditedWhalesTotal}
                         </span>
                         <span className="text-xs text-muted-foreground">
-                          Hop 3 self-audited
+                          Wallets audited
                         </span>
                       </div>
 
@@ -554,7 +554,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                   </div>
                 </NumberFlowGroup>
 
-                {/* Interactive 3-Hop Counterparty Flow Canvas */}
+                {/* Interactive Counterparty Trail Canvas */}
                 <CounterpartyGraph
                   report={evaluatedReport}
                   selectedMint={activeToken?.mint ?? ""}
@@ -575,7 +575,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
               </div>
 
               {/* Right Sticky Elevated Card (THE ONLY sticky card on Warm Stone) */}
-              <div className="hidden lg:sticky lg:top-20 lg:block">
+              <div className="hidden xl:sticky xl:top-20 xl:block">
                 <RightInspectorRail
                   report={evaluatedReport}
                   activeToken={activeToken}
@@ -622,24 +622,24 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
           <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
-              Data via CoinGecko API and Solana Mainnet RPC. Autonomous 4-hop
-              policy engine requires zero external LLM keys.
+              Data via CoinGecko API and Solana Mainnet RPC. Deterministic
+              4-stage policy engine requires zero external LLM keys.
             </span>
             <span>Built by kakarot.sh (@0xkakarotsh)</span>
           </footer>
         </main>
       </Tabs>
 
-      {/* Mobile Inspector Sheet */}
+      {/* Mobile & Tablet Inspector Sheet */}
       <Sheet open={mobileRailOpen} onOpenChange={setMobileRailOpen}>
         <SheetContent
           side="right"
           className="w-full max-w-[390px] border-l border-border bg-card p-0"
         >
           <SheetHeader className="sr-only">
-            <SheetTitle>Counterparty Dossier</SheetTitle>
+            <SheetTitle>Trader Dossier</SheetTitle>
             <SheetDescription>
-              Hop 3 whale self-audit, provenance trace, and Solana action armer
+              Top trader audit, execution trace, and Solana unwind actions
             </SheetDescription>
           </SheetHeader>
           <RightInspectorRail

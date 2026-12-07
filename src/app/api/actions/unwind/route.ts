@@ -75,7 +75,7 @@ export async function GET(req: NextRequest) {
         type: "action",
         icon,
         title: `Wake: ${verdict} ${sym} (${exited} smart whales exiting)`,
-        description: `Autonomous 4-hop audit of ${shortAddr(walletParam)} (${posVal} in ${sym}). Sign a grounded on-chain unwind attestation or inspect the full Squads v4 proposal. Data via CoinGecko API.`,
+        description: `4-stage counterparty audit of ${shortAddr(walletParam)} (${posVal} in ${sym}). Sign a grounded on-chain unwind attestation or inspect the full Squads v4 proposal. Data via CoinGecko API.`,
         label: `Unwind ${pct}% ${sym}`,
         links: {
           actions: [

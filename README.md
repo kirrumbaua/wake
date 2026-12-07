@@ -1,17 +1,17 @@
 # Wake
 
-Autonomous 4-hop wallet-to-whale counterparty intelligence agent for Solana.
+Autonomous 4-stage wallet-to-trader counterparty intelligence agent for Solana.
 
 Wake runs as a live **Web Agent Console** (with 1-click Phantom/Solflare wallet audit and executable Jupiter Swap v1 unwinds), a headless **CLI agent** (with autonomous watch-mode diff alerts), and a **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. Zero external LLM API keys are required: all verdicts, Jupiter unwind swaps, Solana Actions v2.2.1 Blinks, and Squads v4 unwind proposal drafts are deterministically grounded in live CoinGecko API and Solana Mainnet RPC telemetry.
 
 Data via CoinGecko API and Solana Mainnet RPC.
 
-## How the Autonomous 4-Hop Loop Works
+## How the 4-Stage Audit Pipeline Works
 
-1. **Hop 1 (Target Wallet & Mainnet Telemetry):** Fetches `/onchain/wallets/{address}/balances?networks=solana`, `/onchain/wallets/{address}/pnl?networks=solana`, and live Solana Mainnet RPC `getEpochInfo()` (`@solana/web3.js`). Filters stablecoins and dust to prioritize volatile SPL exposure.
-2. **Hop 2 (Counterparty Discovery, Liquidity Depth & Insights):** For each audited volatile holding, queries `/onchain/networks/solana/tokens/{mint}/top_traders` (with automatic fallback to `/top_holders` if a legacy mint returns HTTP 404), `/top_holders`, `/holders_chart?days=7`, `/pools` (`reserve_in_usd` exit impact), and `/insights`.
-3. **Hop 3 (Counterparty Whale Self-Audit):** Audits each top profitable counterparty whale's **own** `/onchain/wallets/{whale}/pnl?networks=solana`, `/balances?networks=solana`, and `/onchain/networks/solana/wallets/{whale}/trades` to determine whether smart money sharing your exact positions is `EXITED`, `TRIMMING`, `HOLDING`, or `ACCUMULATING`.
-4. **Hop 4 (Deterministic Policy & Solana Action Arming):** Evaluates configurable thresholds (whale exit ratio, top-10 concentration, DEX pool impact, 7-day holder bleed), emits a grounded verdict (`HOLD`, `WATCH`, `TRIM`, `UNWIND`) with full endpoint-by-endpoint trace provenance, and arms an executable Jupiter Swap v1 mainnet unwind (with Solana Mainnet RPC simulation fallback), a Solana Actions v2.2.1 Blink (`/api/actions/unwind`, `/actions.json`), and a deterministic Squads v4 multisig unwind proposal JSON stamped with a SHA-256 audit hash.
+1. **Stage 1 (Target Wallet & Mainnet Telemetry):** Fetches `/onchain/wallets/{address}/balances?networks=solana`, `/onchain/wallets/{address}/pnl?networks=solana`, and live Solana Mainnet RPC `getEpochInfo()` (`@solana/web3.js`). Filters stablecoins and dust to prioritize volatile SPL exposure.
+2. **Stage 2 (Top Traders, Liquidity Depth & Insights):** For each audited volatile holding, queries `/onchain/networks/solana/tokens/{mint}/top_traders` (with automatic fallback to `/top_holders` if a legacy mint returns HTTP 404), `/top_holders`, `/holders_chart?days=7`, `/pools` (`reserve_in_usd` exit impact), and `/insights`.
+3. **Stage 3 (Top Trader Wallet Audit):** Checks each top profitable trader's **own** `/onchain/wallets/{whale}/pnl?networks=solana`, `/balances?networks=solana`, and `/onchain/networks/solana/wallets/{whale}/trades` to determine whether profitable traders sharing your exact positions are `EXITED`, `TRIMMING`, `HOLDING`, or `ACCUMULATING`.
+4. **Stage 4 (Deterministic Policy & Solana Unwind Actions):** Evaluates configurable thresholds (whale exit ratio, top-10 concentration, DEX pool impact, 7-day holder bleed), emits a grounded verdict (`HOLD`, `WATCH`, `TRIM`, `UNWIND`) with full endpoint-by-endpoint trace provenance, and arms an executable Jupiter Swap v1 mainnet unwind (with Solana Mainnet RPC simulation fallback), a Solana Actions v2.2.1 Blink (`/api/actions/unwind`, `/actions.json`), and a deterministic Squads v4 multisig unwind proposal JSON stamped with a SHA-256 audit hash.
 
 ## Quickstart
 
@@ -34,7 +34,7 @@ npm run dev
 ### 3. Run the Headless Autonomous CLI Agent
 
 ```bash
-# Single 4-hop audit on any Solana wallet
+# Single 4-stage audit on any Solana wallet
 npm run agent -- --wallet 4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS
 
 # Autonomous 60-second watch loop + Squads v4 proposal JSON export
@@ -64,7 +64,7 @@ Start directly with `npm run mcp`, or add to your MCP client config:
 ```
 
 Exposed MCP tools:
-- `audit_wallet_counterparties`: Full 4-hop audit with trace provenance and armed Solana payloads.
+- `audit_wallet_counterparties`: Full 4-stage audit with trace provenance and armed Solana payloads.
 - `inspect_token_whales`: Detailed whale exit audit, 7D holder velocity, and DEX reserves for a mint.
 - `build_unwind_proposal`: Deterministic Squads v4 proposal JSON + Solana Blink URL.
 - `watch_wallet_diff`: Re-audits live and computes escalation diffs against the previous snapshot.

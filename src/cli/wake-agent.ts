@@ -111,7 +111,7 @@ function renderReportText(report: WalletAuditReport): void {
   console.log(`PROVENANCE TRACE (${report.trace.length} grounded calls):`);
   for (const step of report.trace) {
     console.log(
-      `  Hop ${step.hop} [${step.status}] ${step.durationMs}ms | ${step.endpoint} -> ${step.detail}`
+      `  Step ${step.hop} [${step.status}] ${step.durationMs}ms | ${step.endpoint} -> ${step.detail}`
     );
   }
 

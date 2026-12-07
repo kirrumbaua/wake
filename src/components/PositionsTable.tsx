@@ -35,7 +35,7 @@ export function PositionsTable({
       aria-label="Audited holdings ledger"
       className="flex flex-col gap-3 border-t border-border pt-6"
     >
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h2 className="text-[15px] font-medium text-foreground">
           Audited holdings
         </h2>

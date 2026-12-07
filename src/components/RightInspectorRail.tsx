@@ -75,7 +75,7 @@ export function RightInspectorRail({
                 : "text-muted-foreground hover:text-foreground"
             )}
           >
-            Hop 3 Dossier
+            Trader Dossier
           </button>
           <button
             type="button"
@@ -126,7 +126,7 @@ export function RightInspectorRail({
                 </a>
               </div>
 
-              {/* Hop 3 Grounded Finding Callout */}
+              {/* Grounded Finding Callout */}
               <div className="rounded-xl border border-border bg-[#f7f6f2] p-3.5 text-xs leading-relaxed text-foreground">
                 {activeWhale.signalReason}
               </div>
@@ -191,8 +191,8 @@ export function RightInspectorRail({
             </>
           ) : (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              Select a shared counterparty node on the left to inspect its Hop 3
-              wallet audit.
+              Select a top trader node on the left to inspect its realized PnL
+              and balance audit.
             </div>
           )}
         </div>
@@ -202,7 +202,7 @@ export function RightInspectorRail({
             <div key={step.id} className="flex flex-col gap-1 py-3 text-xs">
               <div className="flex items-center justify-between gap-2">
                 <span className="font-medium text-foreground">
-                  Hop {step.hop} {step.label}
+                  Step {step.hop} {step.label}
                 </span>
                 <span
                   className={cn(

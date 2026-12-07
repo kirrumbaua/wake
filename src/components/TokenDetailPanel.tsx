@@ -56,7 +56,7 @@ export function TokenDetailPanel({ token }: TokenDetailPanelProps) {
     >
       {/* Left: 7-Day Holder Velocity (CoinGecko /holders_chart) */}
       <div className="flex min-w-0 flex-col gap-3">
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex flex-col gap-0.5">
             <h3 className="text-sm font-medium text-foreground">
               {token.symbol} 7-day holder base
@@ -165,11 +165,11 @@ export function TokenDetailPanel({ token }: TokenDetailPanelProps) {
       {/* Right: DEX Exit Depth + Live CoinGecko Insight */}
       <div className="flex min-w-0 flex-col justify-between gap-4 border-t border-border pt-5 md:border-t-0 md:border-l md:pt-0 md:pl-7">
         <div className="flex flex-col gap-3">
-          <div className="flex items-baseline justify-between gap-2">
+          <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h3 className="text-sm font-medium text-foreground">
               DEX exit liquidity
             </h3>
-            <span className="text-xs text-muted-foreground">
+            <span className="truncate text-xs text-muted-foreground">
               {token.topPoolName ?? "Top Solana pools"}
             </span>
           </div>

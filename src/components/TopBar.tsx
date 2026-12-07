@@ -120,7 +120,7 @@ export function TopBar({
             variant="outline"
             size="sm"
             onClick={onOpenMobileRail}
-            className="h-8 gap-1.5 border-border bg-card px-2 text-xs sm:px-2.5 lg:hidden"
+            className="h-8 gap-1.5 border-border bg-card px-2 text-xs sm:px-2.5 xl:hidden"
           >
             <PanelRightOpen className="size-4" strokeWidth={1.5} />
             <span className="hidden sm:inline">Inspector</span>

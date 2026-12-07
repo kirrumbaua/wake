@@ -1,5 +1,6 @@
 "use client";
 
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { fmtPct, fmtUsd, shortAddr } from "@/lib/agent/format";
 import type {
   AuditedTokenReport,
@@ -16,6 +17,18 @@ interface CounterpartyGraphProps {
   selectedWhaleAddress: string | null;
   onSelectToken: (mint: string) => void;
   onSelectWhale: (mint: string, whale: CounterpartyWhaleAudit) => void;
+}
+
+interface MeasuredEdge {
+  id: string;
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
+  stroke: string;
+  strokeOpacity: number;
+  strokeWidth: number;
+  emphasize: boolean;
 }
 
 function signalTone(signal: WhaleSignal): {
@@ -63,6 +76,11 @@ function verdictTextClass(verdict: VerdictAction): string {
   return "text-[#097962]";
 }
 
+function cubicPath(x1: number, y1: number, x2: number, y2: number): string {
+  const dx = Math.max(12, (x2 - x1) * 0.5);
+  return `M ${x1.toFixed(1)} ${y1.toFixed(1)} C ${(x1 + dx).toFixed(1)} ${y1.toFixed(1)}, ${(x2 - dx).toFixed(1)} ${y2.toFixed(1)}, ${x2.toFixed(1)} ${y2.toFixed(1)}`;
+}
+
 export function CounterpartyGraph({
   report,
   selectedMint,
@@ -75,38 +93,129 @@ export function CounterpartyGraph({
     tokens.find((t) => t.mint === selectedMint) ?? tokens[0];
   const activeWhales = activeToken?.counterparties.slice(0, 3) ?? [];
 
-  const activeTokenIdx = Math.max(
-    0,
-    tokens.findIndex((t) => t.mint === activeToken?.mint)
-  );
+  const flowRef = useRef<HTMLDivElement | null>(null);
+  const walletRef = useRef<HTMLDivElement | null>(null);
+  const tokenRefs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const whaleRefs = useRef<Record<string, HTMLButtonElement | null>>({});
 
-  // Normalized Y anchors for crisp 3-column SVG Bezier edges (percentage of row stack)
-  const tokenY = (idx: number, count: number) => {
-    if (count <= 1) return 50;
-    if (count === 2) return idx === 0 ? 28 : 72;
-    return idx === 0 ? 18 : idx === 1 ? 50 : 82;
-  };
-  const whaleY = (idx: number, count: number) => {
-    if (count <= 1) return 50;
-    if (count === 2) return idx === 0 ? 28 : 72;
-    return idx === 0 ? 18 : idx === 1 ? 50 : 82;
-  };
+  const [svgSize, setSvgSize] = useState<{ w: number; h: number }>({
+    w: 0,
+    h: 0,
+  });
+  const [edges, setEdges] = useState<MeasuredEdge[]>([]);
 
-  const activeTokenAnchorY = tokenY(activeTokenIdx, tokens.length);
+  const measureEdges = useCallback(() => {
+    const container = flowRef.current;
+    const walletEl = walletRef.current;
+    if (!container || !walletEl) {
+      setEdges([]);
+      return;
+    }
+
+    const cRect = container.getBoundingClientRect();
+    const wRect = walletEl.getBoundingClientRect();
+
+    if (cRect.width <= 0 || cRect.height <= 0) {
+      setEdges([]);
+      return;
+    }
+
+    const nextEdges: MeasuredEdge[] = [];
+
+    // Stage 1 -> Stage 2: Target wallet right edge -> each audited position left edge
+    for (const tok of tokens) {
+      const tokEl = tokenRefs.current[tok.mint];
+      if (!tokEl) continue;
+      const tRect = tokEl.getBoundingClientRect();
+      // Only draw horizontal curves when columns sit side-by-side
+      if (tRect.left <= wRect.right + 4) continue;
+
+      const isSel = tok.mint === activeToken?.mint;
+      const hasExit = tok.exitedCount + tok.trimmingCount > 0;
+      nextEdges.push({
+        id: `e1-${tok.mint}`,
+        x1: wRect.right - cRect.left,
+        y1: wRect.top + wRect.height / 2 - cRect.top,
+        x2: tRect.left - cRect.left,
+        y2: tRect.top + tRect.height / 2 - cRect.top,
+        stroke:
+          isSel && hasExit
+            ? "#d9481e"
+            : isSel
+              ? "#1a1a18"
+              : "rgba(26, 26, 24, 0.18)",
+        strokeOpacity: isSel ? 1 : 0.85,
+        strokeWidth: isSel ? 2 : 1.25,
+        emphasize: isSel,
+      });
+    }
+
+    // Stage 2 (selected position) -> Stage 3: selected position right edge -> each trader left edge
+    const activeTokEl = activeToken ? tokenRefs.current[activeToken.mint] : null;
+    if (activeTokEl) {
+      const sRect = activeTokEl.getBoundingClientRect();
+      for (const w of activeWhales) {
+        const wNode = whaleRefs.current[w.address];
+        if (!wNode) continue;
+        const dRect = wNode.getBoundingClientRect();
+        if (dRect.left <= sRect.right + 4) continue;
+
+        const tone = signalTone(w.signal);
+        const isSelW = w.address === selectedWhaleAddress;
+        nextEdges.push({
+          id: `e2-${activeToken?.mint}-${w.address}`,
+          x1: sRect.right - cRect.left,
+          y1: sRect.top + sRect.height / 2 - cRect.top,
+          x2: dRect.left - cRect.left,
+          y2: dRect.top + dRect.height / 2 - cRect.top,
+          stroke: tone.edge,
+          strokeOpacity: isSelW ? 1 : 0.72,
+          strokeWidth: isSelW ? 2 : 1.35,
+          emphasize: isSelW,
+        });
+      }
+    }
+
+    setSvgSize({
+      w: Math.round(cRect.width),
+      h: Math.round(cRect.height),
+    });
+    setEdges(nextEdges);
+  }, [tokens, activeToken, activeWhales, selectedWhaleAddress]);
+
+  useLayoutEffect(() => {
+    const rafId = window.requestAnimationFrame(() => measureEdges());
+    const container = flowRef.current;
+
+    let ro: ResizeObserver | null = null;
+    if (container && typeof ResizeObserver !== "undefined") {
+      ro = new ResizeObserver(() => {
+        measureEdges();
+      });
+      ro.observe(container);
+    }
+
+    window.addEventListener("resize", measureEdges);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      ro?.disconnect();
+      window.removeEventListener("resize", measureEdges);
+    };
+  }, [measureEdges]);
 
   return (
     <section
-      aria-label="Multi-hop wallet to whale counterparty graph"
+      aria-label="Wallet to top trader counterparty trail"
       className="flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <div className="flex flex-col gap-0.5">
           <h2 className="text-[15px] font-medium text-foreground">
-            Multi-hop counterparty trail
+            Counterparty trail
           </h2>
           <p className="text-xs text-muted-foreground">
-            Click any volatile holding or shared whale to inspect its Hop 3 PnL
-            and balance audit
+            Click any volatile holding or top trader to inspect its realized PnL
+            and current balance audit
           </p>
         </div>
 
@@ -127,86 +236,91 @@ export function CounterpartyGraph({
       </div>
 
       {/* The single rich visual centerpiece on warm stone canvas */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-5 sm:p-6">
-        {/* Column Hop Headers */}
-        <div className="mb-4 grid grid-cols-1 gap-3 border-b border-border pb-3 text-xs text-muted-foreground sm:grid-cols-[190px_1fr_1fr]">
-          <span>Hop 1 Target wallet</span>
-          <span>Hop 2 Audited positions ({tokens.length})</span>
-          <span>
-            Hop 3 Shared whales on {activeToken?.symbol ?? "selection"} (
+      <div className="relative overflow-hidden rounded-2xl border border-border bg-card p-4 sm:p-5 md:p-6">
+        {/* Desktop Column Headers (exact same columns & gaps as body grid) */}
+        <div className="mb-4 hidden border-b border-border pb-3 text-xs text-muted-foreground md:grid md:grid-cols-[minmax(168px,196px)_minmax(0,1fr)_minmax(0,1fr)] md:gap-7 lg:gap-10">
+          <span>Target wallet</span>
+          <span>Audited positions ({tokens.length})</span>
+          <span className="truncate">
+            Top traders on {activeToken?.symbol ?? "selection"} (
             {activeWhales.length})
           </span>
         </div>
 
-        {/* Desktop 3-Column Connected Flow */}
-        <div className="relative grid grid-cols-1 items-center gap-4 sm:grid-cols-[190px_minmax(0,1fr)_minmax(0,1fr)] sm:gap-10">
-          {/* Desktop Bezier Connectors Layer */}
-          <svg
-            aria-hidden="true"
-            viewBox="0 0 100 100"
-            preserveAspectRatio="none"
-            className="pointer-events-none absolute inset-0 hidden h-full w-full sm:block"
-          >
-            {/* Hop 1 -> Hop 2 curves */}
-            {tokens.map((tok, i) => {
-              const y2 = tokenY(i, tokens.length);
-              const isSel = tok.mint === activeToken?.mint;
-              const hasExit = tok.exitedCount + tok.trimmingCount > 0;
-              return (
-                <path
-                  key={`e1-${tok.mint}`}
-                  d={`M 24 50 C 31 50, 31 ${y2}, 36 ${y2}`}
-                  fill="none"
-                  stroke={
-                    isSel && hasExit
-                      ? "#d9481e"
-                      : isSel
-                        ? "#1a1a18"
-                        : "rgba(26,26,24,0.14)"
-                  }
-                  strokeWidth={isSel ? 0.55 : 0.35}
-                />
-              );
-            })}
-
-            {/* Hop 2 (selected token) -> Hop 3 whale curves */}
-            {activeWhales.map((w, i) => {
-              const y3 = whaleY(i, activeWhales.length);
-              const tone = signalTone(w.signal);
-              const isSelW = w.address === selectedWhaleAddress;
-              return (
-                <path
-                  key={`e2-${w.address}`}
-                  d={`M 65 ${activeTokenAnchorY} C 70 ${activeTokenAnchorY}, 70 ${y3}, 74 ${y3}`}
-                  fill="none"
-                  stroke={tone.edge}
-                  strokeOpacity={isSelW ? 1 : 0.65}
-                  strokeWidth={isSelW ? 0.6 : 0.4}
-                />
-              );
-            })}
-          </svg>
+        {/* Responsive 3-Column Connected Flow (stacked cleanly below md / 768px) */}
+        <div
+          ref={flowRef}
+          className="relative grid grid-cols-1 items-center gap-5 md:grid-cols-[minmax(168px,196px)_minmax(0,1fr)_minmax(0,1fr)] md:gap-7 lg:gap-10"
+        >
+          {/* Pixel-Accurate DOM-Measured Bezier Connectors */}
+          {svgSize.w > 0 && svgSize.h > 0 && edges.length > 0 && (
+            <svg
+              aria-hidden="true"
+              width={svgSize.w}
+              height={svgSize.h}
+              viewBox={`0 0 ${svgSize.w} ${svgSize.h}`}
+              className="pointer-events-none absolute inset-0 z-20 hidden overflow-visible md:block"
+            >
+              {edges.map((edge) => (
+                <g key={edge.id}>
+                  <path
+                    d={cubicPath(edge.x1, edge.y1, edge.x2, edge.y2)}
+                    fill="none"
+                    stroke={edge.stroke}
+                    strokeOpacity={edge.strokeOpacity}
+                    strokeWidth={edge.strokeWidth}
+                    strokeLinecap="round"
+                  />
+                  <circle
+                    cx={edge.x1}
+                    cy={edge.y1}
+                    r={edge.emphasize ? 2.5 : 2}
+                    fill={edge.stroke}
+                    fillOpacity={edge.strokeOpacity}
+                  />
+                  <circle
+                    cx={edge.x2}
+                    cy={edge.y2}
+                    r={edge.emphasize ? 2.5 : 2}
+                    fill={edge.stroke}
+                    fillOpacity={edge.strokeOpacity}
+                  />
+                </g>
+              ))}
+            </svg>
+          )}
 
           {/* Column 1: Target Wallet */}
-          <div className="relative z-10 flex flex-col gap-2 rounded-xl border border-border bg-[#f7f6f2] p-3.5">
-            <span className="text-xs text-muted-foreground">
-              {report.presetLabel ?? "Audited wallet"}
+          <div className="relative z-10 flex flex-col gap-2">
+            <span className="text-xs font-medium text-muted-foreground md:hidden">
+              Target wallet
             </span>
-            <span className="font-mono text-xs font-medium text-foreground">
-              {shortAddr(report.walletAddress, 6, 4)}
-            </span>
-            <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-border pt-2 tabular-nums">
-              <span className="text-base font-medium text-foreground">
-                {fmtUsd(report.portfolioTotalUsd)}
+            <div
+              ref={walletRef}
+              className="flex flex-col gap-2 rounded-xl border border-border bg-[#f7f6f2] p-3.5"
+            >
+              <span className="truncate text-xs text-muted-foreground">
+                {report.presetLabel ?? "Audited wallet"}
               </span>
-              <span className="text-xs text-muted-foreground">
-                {report.totalHoldingsCount} assets
+              <span className="font-mono text-xs font-medium text-foreground">
+                {shortAddr(report.walletAddress, 6, 4)}
               </span>
+              <div className="mt-1 flex items-baseline justify-between gap-2 border-t border-border pt-2 tabular-nums">
+                <span className="text-base font-medium text-foreground">
+                  {fmtUsd(report.portfolioTotalUsd)}
+                </span>
+                <span className="shrink-0 text-xs text-muted-foreground">
+                  {report.totalHoldingsCount} assets
+                </span>
+              </div>
             </div>
           </div>
 
-          {/* Column 2: Audited Volatile Tokens */}
-          <div className="relative z-10 flex flex-col gap-2.5">
+          {/* Column 2: Audited Volatile Positions */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-2.5">
+            <span className="text-xs font-medium text-muted-foreground md:hidden">
+              Audited positions ({tokens.length})
+            </span>
             {tokens.length === 0 ? (
               <div className="rounded-xl border border-border bg-secondary/50 p-4 text-xs text-muted-foreground">
                 No volatile non-stablecoin positions above $10
@@ -218,22 +332,25 @@ export function CounterpartyGraph({
                 return (
                   <button
                     key={tok.mint}
+                    ref={(el) => {
+                      tokenRefs.current[tok.mint] = el;
+                    }}
                     type="button"
                     onClick={() => onSelectToken(tok.mint)}
                     className={cn(
-                      "flex w-full flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
+                      "flex w-full min-w-0 flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
                       isSel
                         ? "border-foreground/45 bg-[#f7f6f2]"
                         : "border-border bg-card hover:bg-secondary/50"
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium text-foreground">
+                      <span className="truncate text-sm font-medium text-foreground">
                         {tok.symbol}
                       </span>
                       <span
                         className={cn(
-                          "text-xs font-medium",
+                          "shrink-0 text-xs font-medium",
                           verdictTextClass(tok.verdict)
                         )}
                       >
@@ -242,16 +359,17 @@ export function CounterpartyGraph({
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
                       <span>{fmtUsd(tok.valueUsd)}</span>
-                      <span>
+                      <span className="shrink-0">
                         {exiting}/{tok.counterparties.length} exiting
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
-                      <span>
+                      <span className="truncate">
                         DEX impact {fmtPct(tok.dexImpactPct, { decimals: 1 })}
                       </span>
-                      <span>
-                        Top 10 {fmtPct(tok.top10ConcentrationPct, { decimals: 0 })}
+                      <span className="shrink-0">
+                        Top 10{" "}
+                        {fmtPct(tok.top10ConcentrationPct, { decimals: 0 })}
                       </span>
                     </div>
                   </button>
@@ -260,8 +378,12 @@ export function CounterpartyGraph({
             )}
           </div>
 
-          {/* Column 3: Counterparty Whales (Hop 3 Self-Audit) */}
-          <div className="relative z-10 flex flex-col gap-2.5">
+          {/* Column 3: Top Counterparty Traders */}
+          <div className="relative z-10 flex min-w-0 flex-col gap-2.5">
+            <span className="text-xs font-medium text-muted-foreground md:hidden">
+              Top traders on {activeToken?.symbol ?? "selection"} (
+              {activeWhales.length})
+            </span>
             {activeWhales.length === 0 ? (
               <div className="rounded-xl border border-border bg-secondary/50 p-4 text-xs text-muted-foreground">
                 No counterparties indexed for this holding
@@ -273,25 +395,28 @@ export function CounterpartyGraph({
                 return (
                   <button
                     key={whale.address}
+                    ref={(el) => {
+                      whaleRefs.current[whale.address] = el;
+                    }}
                     type="button"
                     onClick={() =>
                       activeToken && onSelectWhale(activeToken.mint, whale)
                     }
                     className={cn(
-                      "flex w-full flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
+                      "flex w-full min-w-0 flex-col gap-1.5 rounded-xl border p-3 text-left transition-colors",
                       isSel
                         ? "border-[#d9481e]/60 bg-[#fff8f6]"
                         : "border-border bg-card hover:bg-secondary/50"
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-medium text-foreground">
+                      <span className="truncate font-mono text-xs font-medium text-foreground">
                         {shortAddr(whale.address, 5, 4)}
                         {whale.isBotLike ? " (MM)" : ""}
                       </span>
                       <span
                         className={cn(
-                          "inline-flex items-center gap-1.5 text-xs font-medium",
+                          "inline-flex shrink-0 items-center gap-1.5 text-xs font-medium",
                           tone.text
                         )}
                       >
@@ -300,11 +425,13 @@ export function CounterpartyGraph({
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
-                      <span>
+                      <span className="truncate">
                         Token PnL{" "}
                         {fmtUsd(whale.tokenRealizedPnlUsd, { signed: true })}
                       </span>
-                      <span>Bal {fmtUsd(whale.walletTotalBalanceUsd)}</span>
+                      <span className="shrink-0">
+                        Bal {fmtUsd(whale.walletTotalBalanceUsd)}
+                      </span>
                     </div>
                     <div className="truncate text-[11px] tabular-nums text-muted-foreground">
                       Lifetime PnL{" "}

@@ -19,7 +19,7 @@ const server = new McpServer({
 
 server.tool(
   "audit_wallet_counterparties",
-  "Run Wake's autonomous 4-hop Solana wallet-to-whale counterparty audit using live CoinGecko API data and Solana Mainnet RPC. Returns grounded verdicts, Hop-3 whale PnL exits, DEX impact, and armed Blink/Squads payloads.",
+  "Run Wake's 4-stage Solana wallet-to-trader counterparty audit using live CoinGecko API data and Solana Mainnet RPC. Returns grounded verdicts, top trader PnL exits, DEX impact, and armed Blink/Squads payloads.",
   {
     wallet: z
       .string()

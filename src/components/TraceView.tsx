@@ -30,7 +30,7 @@ export function TraceView({ trace, auditedAtIso }: TraceViewProps) {
 
   return (
     <section
-      aria-label="Autonomous multi-hop provenance trace"
+      aria-label="Grounded 4-stage execution trace"
       className="flex flex-col gap-6"
     >
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
@@ -62,10 +62,10 @@ export function TraceView({ trace, auditedAtIso }: TraceViewProps) {
         {(
           [
             { id: "all", label: `All (${trace.length})` },
-            { id: 1, label: "Hop 1 Wallet" },
-            { id: 2, label: "Hop 2 Tokens & Depth" },
-            { id: 3, label: "Hop 3 Whale Self-Audit" },
-            { id: 4, label: "Hop 4 Policy & Blink" },
+            { id: 1, label: "Step 1 Wallet" },
+            { id: 2, label: "Step 2 Positions & Depth" },
+            { id: 3, label: "Step 3 Trader Audit" },
+            { id: 4, label: "Step 4 Policy & Unwind" },
           ] as const
         ).map((item) => (
           <button
@@ -89,10 +89,10 @@ export function TraceView({ trace, auditedAtIso }: TraceViewProps) {
           <TableHeader>
             <TableRow className="border-border hover:bg-transparent">
               <TableHead className="pl-4 text-xs font-medium text-muted-foreground">
-                Hop
+                Stage
               </TableHead>
               <TableHead className="text-xs font-medium text-muted-foreground">
-                Step
+                Action
               </TableHead>
               <TableHead className="text-xs font-medium text-muted-foreground">
                 Endpoint
@@ -113,7 +113,7 @@ export function TraceView({ trace, auditedAtIso }: TraceViewProps) {
             {filtered.map((row) => (
               <TableRow key={row.id} className="border-border">
                 <TableCell className="py-3 pl-4 font-medium tabular-nums text-foreground">
-                  Hop {row.hop}
+                  Step {row.hop}
                 </TableCell>
                 <TableCell className="py-3 font-medium text-foreground">
                   {row.label}
