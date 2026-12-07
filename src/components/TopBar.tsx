@@ -66,7 +66,7 @@ export function TopBar({
           </TabsList>
         </div>
 
-        <div className="flex shrink-0 items-center gap-2.5">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2.5">
           {solanaSlot !== null && (
             <>
               <div className="hidden items-center text-xs tabular-nums text-muted-foreground lg:flex">
@@ -86,16 +86,19 @@ export function TopBar({
               size="sm"
               onClick={onAuditMyWallet}
               disabled={isLoading || connectingWallet}
-              className="h-8 gap-1.5 border-border bg-card px-3 text-xs font-medium text-foreground hover:bg-secondary"
+              className="h-8 gap-1.5 border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary sm:px-3"
             >
-              <Wallet className="size-3.5" strokeWidth={1.5} />
-              <span>
-                {connectingWallet
-                  ? "Connecting"
-                  : connectedWallet
-                    ? shortAddr(connectedWallet, 4, 4)
-                    : "Audit my wallet"}
-              </span>
+              <Wallet className="size-3.5 shrink-0" strokeWidth={1.5} />
+              {connectingWallet ? (
+                <span>Connecting</span>
+              ) : connectedWallet ? (
+                <span>{shortAddr(connectedWallet, 4, 4)}</span>
+              ) : (
+                <>
+                  <span className="hidden sm:inline">Audit my wallet</span>
+                  <span className="sm:hidden">Wallet</span>
+                </>
+              )}
             </Button>
 
             {connectedWallet && (
@@ -117,7 +120,7 @@ export function TopBar({
             variant="outline"
             size="sm"
             onClick={onOpenMobileRail}
-            className="h-8 gap-1.5 border-border bg-card text-xs lg:hidden"
+            className="h-8 gap-1.5 border-border bg-card px-2 text-xs sm:px-2.5 lg:hidden"
           >
             <PanelRightOpen className="size-4" strokeWidth={1.5} />
             <span className="hidden sm:inline">Inspector</span>
@@ -128,7 +131,7 @@ export function TopBar({
             size="sm"
             onClick={onRunAudit}
             disabled={isLoading}
-            className="h-8 gap-1.5 bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90"
+            className="h-8 gap-1.5 bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 sm:px-3.5"
           >
             {isLoading ? (
               <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.5} />
