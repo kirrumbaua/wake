@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtPct, fmtUsd, shortAddr } from "@/lib/agent/format";
 import type {
   AuditedTokenReport,
@@ -88,10 +88,18 @@ export function CounterpartyGraph({
   onSelectToken,
   onSelectWhale,
 }: CounterpartyGraphProps) {
-  const tokens = report.auditedTokens.slice(0, 3);
-  const activeToken: AuditedTokenReport | undefined =
-    tokens.find((t) => t.mint === selectedMint) ?? tokens[0];
-  const activeWhales = activeToken?.counterparties.slice(0, 3) ?? [];
+  const tokens = useMemo(
+    () => report.auditedTokens.slice(0, 3),
+    [report.auditedTokens]
+  );
+  const activeToken: AuditedTokenReport | undefined = useMemo(
+    () => tokens.find((t) => t.mint === selectedMint) ?? tokens[0],
+    [tokens, selectedMint]
+  );
+  const activeWhales = useMemo(
+    () => activeToken?.counterparties.slice(0, 3) ?? [],
+    [activeToken]
+  );
 
   const flowRef = useRef<HTMLDivElement | null>(null);
   const walletRef = useRef<HTMLDivElement | null>(null);
