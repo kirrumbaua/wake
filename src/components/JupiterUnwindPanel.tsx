@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, CheckCircle2, ExternalLink, RefreshCw, Wallet } from "lucide-react";
+import { ArrowLeftRight, CheckCircle2, ExternalLink, RefreshCw, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { fmtUsd, shortAddr } from "@/lib/agent/format";
 import type { JupiterUnwindResponse } from "@/lib/agent/jupiter";
@@ -20,6 +20,12 @@ interface JupiterUnwindPanelProps {
     swapTransactionBase64: string
   ) => Promise<{ signature: string; explorerUrl: string }>;
   compact?: boolean;
+  embedded?: boolean;
+}
+
+function fmtComputeUnits(cu: number): string {
+  if (cu >= 1000) return `${Math.round(cu / 1000)}k CU`;
+  return `${cu} CU`;
 }
 
 const PCT_OPTIONS = [25, 50, 100] as const;
@@ -34,6 +40,7 @@ export function JupiterUnwindPanel({
   onConnectWallet,
   onExecuteSwap,
   compact = false,
+  embedded = false,
 }: JupiterUnwindPanelProps) {
   const defaultPct =
     proposal?.unwindPercent && proposal.unwindPercent > 0
@@ -134,8 +141,9 @@ export function JupiterUnwindPanel({
   return (
     <div
       className={cn(
-        "flex flex-col gap-3.5 rounded-2xl border border-border bg-card",
-        compact ? "p-4" : "p-5"
+        "flex flex-col gap-3.5",
+        !embedded && "rounded-2xl border border-border bg-card",
+        !embedded && (compact ? "p-4" : "p-5")
       )}
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,9 +218,9 @@ export function JupiterUnwindPanel({
           className="h-8 gap-1.5 bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
           {loading ? (
-            <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.5} />
+            <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.75} />
           ) : (
-            <ArrowRightLeft className="size-3.5" strokeWidth={1.5} />
+            <ArrowLeftRight className="size-3.5" strokeWidth={1.75} />
           )}
           <span>
             {loading
@@ -232,7 +240,7 @@ export function JupiterUnwindPanel({
             onClick={onConnectWallet}
             className="h-8 gap-1.5 border-border bg-background px-3 text-xs font-medium text-foreground hover:bg-secondary"
           >
-            <Wallet className="size-3.5" strokeWidth={1.5} />
+            <Wallet className="size-3.5" strokeWidth={1.75} />
             {connectingWallet ? "Connecting" : "Connect wallet"}
           </Button>
         ) : (
@@ -246,7 +254,7 @@ export function JupiterUnwindPanel({
               onClick={() => void handleSignAndExecute()}
               className="h-8 gap-1.5 border-[#097962]/40 bg-[#f2fbf8] px-3 text-xs font-medium text-[#097962] hover:bg-[#e5f7f0]"
             >
-              <CheckCircle2 className="size-3.5" strokeWidth={1.5} />
+              <CheckCircle2 className="size-3.5" strokeWidth={1.75} />
               {executing
                 ? "Awaiting wallet signature"
                 : isOwnerConnected
@@ -278,19 +286,19 @@ export function JupiterUnwindPanel({
             className="inline-flex items-center gap-1 underline underline-offset-2"
           >
             View on Solscan
-            <ExternalLink className="size-3" strokeWidth={1.5} />
+            <ExternalLink className="size-3.5" strokeWidth={1.75} />
           </a>
         </div>
       )}
 
       {result && (
         <div className="flex flex-col gap-3 rounded-xl border border-border bg-[#f7f6f2] p-3.5 text-xs">
-          <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 tabular-nums sm:grid-cols-4">
+          <div className="grid grid-cols-2 gap-x-6 gap-y-3 tabular-nums">
             <div className="flex flex-col gap-0.5">
               <span className="text-[11px] text-muted-foreground">
                 Quoted USDC out
               </span>
-              <span className="font-medium text-foreground">
+              <span className="whitespace-nowrap font-medium text-foreground">
                 {fmtUsd(result.outAmountUsdc)}
               </span>
             </div>
@@ -301,7 +309,7 @@ export function JupiterUnwindPanel({
               </span>
               <span
                 className={cn(
-                  "font-medium",
+                  "whitespace-nowrap font-medium",
                   result.priceImpactPct >= 3
                     ? "text-[#b73408]"
                     : "text-foreground"
@@ -315,7 +323,7 @@ export function JupiterUnwindPanel({
               <span className="text-[11px] text-muted-foreground">
                 Mainnet slot
               </span>
-              <span className="font-mono font-medium text-foreground">
+              <span className="whitespace-nowrap font-mono font-medium text-foreground">
                 {result.simulationSlot !== null
                   ? result.simulationSlot.toLocaleString("en-US")
                   : "Quoted"}
@@ -326,12 +334,12 @@ export function JupiterUnwindPanel({
               <span className="text-[11px] text-muted-foreground">
                 v0 tx / compute
               </span>
-              <span className="font-mono font-medium text-foreground">
-                {result.txBytes > 0 ? `${result.txBytes}B` : "--"}
+              <span className="whitespace-nowrap font-mono font-medium text-foreground">
+                {result.txBytes > 0 ? `${result.txBytes} B` : "--"}
                 {result.unitsConsumed !== null
-                  ? ` / ${result.unitsConsumed.toLocaleString("en-US")} CU`
+                  ? ` · ${fmtComputeUnits(result.unitsConsumed)}`
                   : result.computeUnitLimit !== null
-                    ? ` / ${result.computeUnitLimit.toLocaleString("en-US")} CU`
+                    ? ` · ${fmtComputeUnits(result.computeUnitLimit)}`
                     : ""}
               </span>
             </div>

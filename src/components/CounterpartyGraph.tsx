@@ -61,6 +61,14 @@ function signalTone(signal: WhaleSignal): {
       label: signal === "ACCUMULATING" ? "Accumulating" : "Holding",
     };
   }
+  if (signal === "MARKET_MAKER") {
+    return {
+      dot: "bg-[#8a8880]",
+      text: "text-muted-foreground",
+      edge: "#c4c2ba",
+      label: "Market maker",
+    };
+  }
   return {
     dot: "bg-[#8a8880]",
     text: "text-muted-foreground",
@@ -222,12 +230,11 @@ export function CounterpartyGraph({
             Counterparty trail
           </h2>
           <p className="text-xs text-muted-foreground">
-            Click any volatile holding or top trader to inspect its realized PnL
-            and current balance audit
+            Select a holding or trader to inspect PnL, balance, and rotation.
           </p>
         </div>
 
-        <div className="flex items-center gap-4 text-xs text-muted-foreground">
+        <div className="flex flex-wrap items-center gap-4 text-xs text-muted-foreground">
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-[#d9481e]" />
             Exited
@@ -239,6 +246,10 @@ export function CounterpartyGraph({
           <span className="inline-flex items-center gap-1.5">
             <span className="size-2 rounded-full bg-[#097962]" />
             Holding
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="size-2 rounded-full bg-[#8a8880]" />
+            Market maker
           </span>
         </div>
       </div>
@@ -368,7 +379,11 @@ export function CounterpartyGraph({
                     <div className="flex items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
                       <span>{fmtUsd(tok.valueUsd)}</span>
                       <span className="shrink-0">
-                        {exiting}/{tok.counterparties.length} exiting
+                        {tok.directionalWhaleCount > 0
+                          ? `${exiting}/${tok.directionalWhaleCount} exiting`
+                          : tok.marketMakerCount > 0
+                            ? `${tok.marketMakerCount} MM excluded`
+                            : "0 traders"}
                       </span>
                     </div>
                     <div className="flex items-center justify-between gap-2 text-[11px] tabular-nums text-muted-foreground">
@@ -420,7 +435,6 @@ export function CounterpartyGraph({
                     <div className="flex items-center justify-between gap-2">
                       <span className="truncate font-mono text-xs font-medium text-foreground">
                         {shortAddr(whale.address, 5, 4)}
-                        {whale.isBotLike ? " (MM)" : ""}
                       </span>
                       <span
                         className={cn(
@@ -442,8 +456,11 @@ export function CounterpartyGraph({
                       </span>
                     </div>
                     <div className="truncate text-[11px] tabular-nums text-muted-foreground">
-                      Lifetime PnL{" "}
-                      {fmtUsd(whale.walletTotalRealizedPnlUsd, { signed: true })}
+                      {(whale.signal === "EXITED" ||
+                        whale.signal === "TRIMMING") &&
+                      whale.rotationSummary
+                        ? whale.rotationSummary
+                        : `Lifetime PnL ${fmtUsd(whale.walletTotalRealizedPnlUsd, { signed: true })}`}
                     </div>
                   </button>
                 );

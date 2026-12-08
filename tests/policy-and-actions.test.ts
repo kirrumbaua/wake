@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { evaluateTokenPolicy } from "@/lib/agent/policy";
-import { buildSquadsUnwindProposal } from "@/lib/agent/squads";
+import {
+  evaluateTokenHypotheses,
+  evaluateTokenPolicy,
+} from "@/lib/agent/policy";
+import {
+  buildActiveTokenProposal,
+  buildSquadsUnwindProposal,
+} from "@/lib/agent/squads";
 import { diffAuditSnapshots } from "@/lib/agent/watch";
 import {
   DEFAULT_POLICY,
@@ -40,6 +46,13 @@ function makeTokenReport(
     exitedCount: 3,
     trimmingCount: 0,
     holdingCount: 1,
+    marketMakerCount: 0,
+    directionalWhaleCount: 4,
+    rawTop10ConcentrationPct: 61.2,
+    excludedLpHoldersCount: 0,
+    rotationConsensus: null,
+    security: null,
+    hypotheses: [],
     whaleExitRatioPct: 75,
     verdict: "UNWIND",
     suggestedUnwindPct: 75,
@@ -134,6 +147,7 @@ describe("Deterministic policy engine & Squads proposal builder", () => {
       summary: "Summary",
       exitedWhalesTotal: 1,
       auditedWhalesTotal: 4,
+      marketMakersExcludedTotal: 0,
       maxDexImpactPct: 6.37,
       policy: DEFAULT_POLICY,
       trace: [],
@@ -154,5 +168,108 @@ describe("Deterministic policy engine & Squads proposal builder", () => {
     expect(diff.verdictChanged).toBe(true);
     expect(diff.nextVerdict).toBe("UNWIND");
     expect(diff.alerts.some((a) => a.severity === "high")).toBe(true);
+  });
+
+  it("abstains on UNWIND (stays HOLD) when only market makers were observed on a healthy token", () => {
+    const decision = evaluateTokenPolicy(
+      {
+        whaleExitRatioPct: 0,
+        top10ConcentrationPct: 22.0,
+        dexImpactPct: 0.4,
+        holderDelta7dPct: 1.5,
+        exitedCount: 0,
+        auditedWhales: 0,
+        marketMakerCount: 3,
+      },
+      DEFAULT_POLICY
+    );
+
+    expect(decision.verdict).toBe("HOLD");
+    expect(decision.suggestedUnwindPct).toBe(0);
+    expect(decision.rationale.some((r) => r.toLowerCase().includes("3 market makers excluded"))).toBe(true);
+  });
+
+  it("produces 4 grounded token hypotheses (SUPPORTED / RULED_OUT / INCONCLUSIVE)", () => {
+    const hypotheses = evaluateTokenHypotheses(
+      {
+        directionalWhaleCount: 0,
+        exitedCount: 0,
+        marketMakerCount: 3,
+        whaleExitRatioPct: 0,
+        dexImpactPct: 1.2,
+        top10ConcentrationPct: 24.0,
+        rawTop10ConcentrationPct: 58.0,
+        excludedLpHoldersCount: 2,
+        holderDelta7dPct: 3.4,
+        security: {
+          gtScore: 78,
+          mintAuthority: "renounced",
+          freezeAuthority: "enabled",
+          launchpad: null,
+        },
+        rotationConsensus: null,
+      },
+      DEFAULT_POLICY
+    );
+
+    expect(hypotheses).toHaveLength(4);
+    const byId = Object.fromEntries(hypotheses.map((h) => [h.id, h]));
+    expect(byId.directional_exit.status).toBe("INCONCLUSIVE");
+    expect(byId.exit_liquidity.status).toBe("RULED_OUT");
+    expect(byId.holder_concentration.status).toBe("RULED_OUT");
+    expect(byId.token_security.status).toBe("SUPPORTED");
+  });
+
+  it("treats CoinGecko 'no' and 'false' authority values as renounced (RULED_OUT)", () => {
+    const hypotheses = evaluateTokenHypotheses(
+      {
+        directionalWhaleCount: 2,
+        exitedCount: 2,
+        marketMakerCount: 1,
+        whaleExitRatioPct: 100,
+        dexImpactPct: 6.02,
+        top10ConcentrationPct: 73.9,
+        holderDelta7dPct: 0.32,
+        security: {
+          gtScore: 86,
+          mintAuthority: "no",
+          freezeAuthority: "false",
+          launchpad: null,
+        },
+        rotationConsensus: null,
+      },
+      DEFAULT_POLICY
+    );
+
+    const sec = hypotheses.find((h) => h.id === "token_security");
+    expect(sec?.status).toBe("RULED_OUT");
+    expect(sec?.evidence).toContain("renounced");
+  });
+
+  it("syncs Squads unwind proposal dynamically to the currently selected token (not stuck on priority token)", () => {
+    const secondary = makeTokenReport({
+      mint: "FeR8VBqNRSUD5NtXAj2n3j1dAHkZHfyDktKuLXD4pump",
+      symbol: "jellyjelly",
+      name: "Jelly-My-Jelly",
+      verdict: "HOLD",
+      suggestedUnwindPct: 0,
+      exitedCount: 0,
+      whaleExitRatioPct: 0,
+      rationale: ["Audited counterparties remain positioned"],
+    });
+
+    const activeProp = buildActiveTokenProposal({
+      walletAddress: "4GQeEya6ZTwvXre4Br6ZfDyfe2WQMkcDz2QbkJZazVqS",
+      token: secondary,
+      origin: "https://wake-green.vercel.app",
+      endpoints: ["/onchain/networks/solana/tokens/FeR8/top_traders"],
+      createdAtIso: "2026-12-09T04:00:00.000Z",
+    });
+
+    expect(activeProp.tokenMint).toBe(secondary.mint);
+    expect(activeProp.tokenSymbol).toBe("jellyjelly");
+    expect(activeProp.action).toBe("HOLD");
+    expect(activeProp.unwindPercent).toBe(25);
+    expect(activeProp.blinkActionUrl).toContain("symbol=jellyjelly");
   });
 });

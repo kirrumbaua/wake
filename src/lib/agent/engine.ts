@@ -4,10 +4,15 @@ import { fmtUsd, shortAddr } from "./format";
 import {
   classifyWhaleCounterparty,
   computeHolderDelta7d,
+  computeNonLpTop10Pct,
+  evaluateTokenHypotheses,
   evaluateTokenPolicy,
+  extractRotationDestinations,
   highestVerdict,
+  isMarketMakerFlow,
   isStablecoinSymbol,
   isValidSolanaAddress,
+  KNOWN_POOL_OR_PROGRAM_LABELS,
   NATIVE_SOL_MINTS,
   selectAuditableHoldings,
 } from "./policy";
@@ -20,6 +25,7 @@ import {
   type HolderPoint,
   type HopTraceEntry,
   type PolicyThresholds,
+  type TokenSecurityInfo,
   type WalletAuditReport,
   type WalletHolding,
 } from "./types";
@@ -136,13 +142,25 @@ interface RawInsightItem {
   description?: string;
 }
 
+interface RawTokenInfoResponse {
+  data?: {
+    attributes?: {
+      gt_score?: number | string | null;
+      mint_authority?: string | null;
+      freeze_authority?: string | null;
+      launchpad_details?: {
+        launchpad?: string | null;
+        completed?: boolean | null;
+      } | null;
+    };
+  };
+}
+
 function toNum(v: string | number | null | undefined): number | null {
   if (v === null || v === undefined || v === "") return null;
   const n = typeof v === "number" ? v : Number(v);
   return Number.isFinite(n) ? n : null;
 }
-
-const KNOWN_POOL_OR_PROGRAM_LABELS = /(pool|vault|raydium|orca|meteora|jupiter|binance|okx|bybit|coinbase|kraken|burn|pump\.fun)/i;
 
 const auditReportCache = new Map<
   string,
@@ -301,13 +319,15 @@ export async function runAutonomousCounterpartyAudit(
 
   const selectedHoldings = selectAuditableHoldings(rawHoldings, maxTokens);
 
-  // ---- HOP 2: Token Counterparties, Holder Concentration, 7D Velocity, Pool Depth & Insights ----
+  // ---- HOP 2: Token Counterparties, Holder Concentration, 7D Velocity, Pool Depth, Security & Insights ----
   interface Hop2Bundle {
     holding: WalletHolding;
     traderSourceMode: "top_traders" | "top_holders_fallback";
     rawTraders: RawTopTrader[];
     rawHolders: RawTopHolder[];
     top10ConcentrationPct: number | null;
+    rawTop10ConcentrationPct: number | null;
+    excludedLpHoldersCount: number;
     topHolderPct: number | null;
     holdersSeries7d: HolderPoint[];
     holderCountNow: number | null;
@@ -318,13 +338,14 @@ export async function runAutonomousCounterpartyAudit(
     volume24hUsd: number;
     buys24h: number;
     sells24h: number;
+    security: TokenSecurityInfo | null;
     insightTitle: string | null;
     insightSummary: string | null;
   }
 
   const hop2Bundles: Hop2Bundle[] = await Promise.all(
     selectedHoldings.map(async (holding) => {
-      const [tradersRes, holdersRes, chartRes, poolsRes, insightRes] =
+      const [tradersRes, holdersRes, chartRes, poolsRes, insightRes, infoRes] =
         await Promise.all([
           fetchCoinGeckoPro<RawTopTradersResponse>(
             `/onchain/networks/solana/tokens/${holding.mint}/top_traders`,
@@ -344,6 +365,10 @@ export async function runAutonomousCounterpartyAudit(
           ),
           fetchCoinGeckoPro<RawInsightItem[]>(
             `/insights?coin_id=${encodeURIComponent(holding.coingeckoCoinId ?? "solana")}`,
+            300_000
+          ),
+          fetchCoinGeckoPro<RawTokenInfoResponse>(
+            `/onchain/networks/solana/tokens/${holding.mint}/info`,
             300_000
           ),
         ]);
@@ -376,15 +401,8 @@ export async function runAutonomousCounterpartyAudit(
           : `Endpoint returned ${tradersRes.status}; autonomously fell back to top_holders (${rawHolders.length} accounts)`
       );
 
-      const top10PctSum =
-        rawHolders.length > 0
-          ? Number(
-              rawHolders
-                .slice(0, 10)
-                .reduce((acc, h) => acc + (toNum(h.percentage) ?? 0), 0)
-                .toFixed(2)
-            )
-          : null;
+      const concStats = computeNonLpTop10Pct(rawHolders);
+      const top10PctSum = concStats.adjustedTop10Pct ?? concStats.rawTop10Pct;
       const topHolderPct =
         rawHolders.length > 0 ? toNum(rawHolders[0]?.percentage) : null;
 
@@ -396,7 +414,9 @@ export async function runAutonomousCounterpartyAudit(
         holdersRes.durationMs,
         holdersRes.timestampIso,
         top10PctSum !== null
-          ? `Top 10 hold ${top10PctSum.toFixed(1)}% (rank #1 holds ${(topHolderPct ?? 0).toFixed(1)}%)`
+          ? concStats.excludedPoolCount > 0 && concStats.rawTop10Pct !== null
+            ? `Non-LP top 10 hold ${top10PctSum.toFixed(1)}% (${concStats.rawTop10Pct.toFixed(1)}% raw, ${concStats.excludedPoolCount} LP/vault excluded)`
+            : `Top 10 hold ${top10PctSum.toFixed(1)}% (rank #1 holds ${(topHolderPct ?? 0).toFixed(1)}%)`
           : "Top holders unavailable"
       );
 
@@ -468,6 +488,34 @@ export async function runAutonomousCounterpartyAudit(
         `Top ${topPools.length} pools hold ${fmtUsd(totalDexReserveUsd)} TVL (${fmtUsd(volume24hUsd)} 24h vol)`
       );
 
+      const infoAttrs = infoRes.ok ? infoRes.data?.data?.attributes : undefined;
+      const security: TokenSecurityInfo | null = infoAttrs
+        ? {
+            gtScore: toNum(infoAttrs.gt_score),
+            mintAuthority:
+              infoAttrs.mint_authority === undefined
+                ? null
+                : infoAttrs.mint_authority ?? "renounced",
+            freezeAuthority:
+              infoAttrs.freeze_authority === undefined
+                ? null
+                : infoAttrs.freeze_authority ?? "renounced",
+            launchpad: infoAttrs.launchpad_details?.launchpad ?? null,
+          }
+        : null;
+
+      pushTrace(
+        2,
+        `${holding.symbol} token security & metadata`,
+        infoRes.endpoint,
+        infoRes.cached ? "cached" : infoRes.status,
+        infoRes.durationMs,
+        infoRes.timestampIso,
+        security
+          ? `GT score ${security.gtScore !== null ? Math.round(security.gtScore) : "--"} | Mint ${security.mintAuthority ?? "unknown"} | Freeze ${security.freezeAuthority ?? "unknown"}`
+          : `Token metadata returned HTTP ${infoRes.status}`
+      );
+
       const insightsArr = Array.isArray(insightRes.data) ? insightRes.data : [];
       const firstInsight = insightsArr[0];
       if (firstInsight?.title) {
@@ -488,6 +536,8 @@ export async function runAutonomousCounterpartyAudit(
         rawTraders,
         rawHolders,
         top10ConcentrationPct: top10PctSum,
+        rawTop10ConcentrationPct: concStats.rawTop10Pct,
+        excludedLpHoldersCount: concStats.excludedPoolCount,
         topHolderPct,
         holdersSeries7d,
         holderCountNow,
@@ -498,13 +548,14 @@ export async function runAutonomousCounterpartyAudit(
         volume24hUsd,
         buys24h,
         sells24h,
+        security,
         insightTitle: firstInsight?.title ?? null,
         insightSummary: firstInsight?.description ?? null,
       };
     })
   );
 
-  // ---- HOP 3: Autonomous Whale Self-Audit (Audit each shared whale's OWN /pnl, /balances, /trades) ----
+  // ---- HOP 3: Autonomous Whale Self-Audit (Filter MM bots, backfill directional whales, audit /pnl, /balances, /trades) ----
   interface CandidateWhale {
     address: string;
     explorerUrl: string;
@@ -521,10 +572,12 @@ export async function runAutonomousCounterpartyAudit(
   }
 
   const candidatesByMint = new Map<string, CandidateWhale[]>();
+  const excludedMmByMint = new Map<string, number>();
   const uniqueWhaleAddrs = new Set<string>();
 
   for (const bundle of hop2Bundles) {
     const picked: CandidateWhale[] = [];
+    let skippedMm = 0;
     if (bundle.traderSourceMode === "top_traders") {
       const sorted = [...bundle.rawTraders]
         .filter(
@@ -537,10 +590,15 @@ export async function runAutonomousCounterpartyAudit(
           (a, b) =>
             (toNum(b.realized_pnl_usd) ?? 0) - (toNum(a.realized_pnl_usd) ?? 0)
         );
-      for (const tr of sorted) {
-        if (picked.length >= whalesPerToken) break;
+
+      const directionalCandidates: CandidateWhale[] = [];
+      const mmCandidates: CandidateWhale[] = [];
+
+      for (const tr of sorted.slice(0, 12)) {
         const addr = tr.address!;
-        picked.push({
+        const buyCount = tr.total_buy_count ?? 0;
+        const sellCount = tr.total_sell_count ?? 0;
+        const candidate: CandidateWhale = {
           address: addr,
           explorerUrl:
             tr.explorer_url ?? `https://solscan.io/account/${addr}`,
@@ -550,12 +608,30 @@ export async function runAutonomousCounterpartyAudit(
           tokenSellUsd: toNum(tr.total_sell_usd),
           avgBuyUsd: toNum(tr.average_buy_price_usd),
           avgSellUsd: toNum(tr.average_sell_price_usd),
-          buyCount: tr.total_buy_count ?? 0,
-          sellCount: tr.total_sell_count ?? 0,
+          buyCount,
+          sellCount,
           tokenBalanceRemaining: toNum(tr.token_balance),
           holderSupplyPct: null,
-        });
-        uniqueWhaleAddrs.add(addr);
+        };
+
+        if (isMarketMakerFlow(buyCount, sellCount)) {
+          skippedMm += 1;
+          mmCandidates.push(candidate);
+        } else {
+          directionalCandidates.push(candidate);
+        }
+      }
+
+      // Prioritize real directional whales first; keep MM candidates only when directional traders are sparse
+      for (const item of directionalCandidates) {
+        if (picked.length >= whalesPerToken) break;
+        picked.push(item);
+        uniqueWhaleAddrs.add(item.address);
+      }
+      for (const item of mmCandidates) {
+        if (picked.length >= whalesPerToken) break;
+        picked.push(item);
+        uniqueWhaleAddrs.add(item.address);
       }
     } else {
       const eligible = bundle.rawHolders.filter(
@@ -586,6 +662,7 @@ export async function runAutonomousCounterpartyAudit(
       }
     }
     candidatesByMint.set(bundle.holding.mint, picked);
+    excludedMmByMint.set(bundle.holding.mint, skippedMm);
   }
 
   interface WhaleHop3Data {
@@ -594,6 +671,12 @@ export async function runAutonomousCounterpartyAudit(
     totalUnrealizedPnlUsd: number | null;
     tokensCount: number | null;
     balanceByMint: Map<string, number>;
+    rawBalances: Array<{ address?: string; symbol?: string; valueUsd?: number }>;
+    recentTrades: Array<{
+      kind?: string;
+      fromTokenAddress?: string;
+      toTokenAddress?: string;
+    }>;
     recentSellByMint: Map<string, number>;
     recentBuyByMint: Map<string, number>;
     recentTotalSells: number;
@@ -630,20 +713,40 @@ export async function runAutonomousCounterpartyAudit(
       const tokensCount = wPnlRes.data?.data?.attributes?.total_tokens ?? null;
 
       const balanceByMint = new Map<string, number>();
+      const rawBalances: Array<{
+        address?: string;
+        symbol?: string;
+        valueUsd?: number;
+      }> = [];
       for (const b of wBalRes.data?.data?.attributes?.balances ?? []) {
         if (b.address) {
           balanceByMint.set(b.address, toNum(b.balance) ?? 0);
         }
+        rawBalances.push({
+          address: b.address,
+          symbol: b.symbol,
+          valueUsd: toNum(b.value_usd) ?? 0,
+        });
       }
 
       const recentSellByMint = new Map<string, number>();
       const recentBuyByMint = new Map<string, number>();
+      const recentTrades: Array<{
+        kind?: string;
+        fromTokenAddress?: string;
+        toTokenAddress?: string;
+      }> = [];
       let recentTotalSells = 0;
       let recentTotalBuys = 0;
       for (const tr of (wTradesRes.data?.data ?? []).slice(0, 30)) {
         const kind = (tr.attributes?.kind ?? "").toLowerCase();
         const fromAddr = tr.attributes?.from_token_address ?? "";
         const toAddr = tr.attributes?.to_token_address ?? "";
+        recentTrades.push({
+          kind,
+          fromTokenAddress: fromAddr,
+          toTokenAddress: toAddr,
+        });
         if (kind === "sell") {
           recentTotalSells += 1;
           if (fromAddr) {
@@ -663,6 +766,8 @@ export async function runAutonomousCounterpartyAudit(
         totalUnrealizedPnlUsd,
         tokensCount,
         balanceByMint,
+        rawBalances,
+        recentTrades,
         recentSellByMint,
         recentBuyByMint,
         recentTotalSells,
@@ -716,6 +821,17 @@ export async function runAutonomousCounterpartyAudit(
         recentBuyCount,
       });
 
+      const rotation =
+        (classification.signal === "EXITED" ||
+          classification.signal === "TRIMMING") &&
+        hop3
+          ? extractRotationDestinations({
+              targetMint: bundle.holding.mint,
+              balances: hop3.rawBalances,
+              recentTrades: hop3.recentTrades,
+            })
+          : { rotatedInto: [], rotationSummary: null };
+
       return {
         address: cand.address,
         explorerUrl: cand.explorerUrl,
@@ -738,26 +854,55 @@ export async function runAutonomousCounterpartyAudit(
         signal: classification.signal,
         signalReason: classification.signalReason,
         isBotLike: classification.isBotLike,
+        rotatedInto: rotation.rotatedInto,
+        rotationSummary: rotation.rotationSummary,
       };
     });
 
-    const exitedCount = counterparties.filter(
+    const directionalCounterparties = counterparties.filter(
+      (c) => c.signal !== "MARKET_MAKER"
+    );
+    const inListMmCount = counterparties.filter(
+      (c) => c.signal === "MARKET_MAKER"
+    ).length;
+    const marketMakerCount = Math.max(
+      inListMmCount,
+      excludedMmByMint.get(bundle.holding.mint) ?? 0
+    );
+    const directionalWhaleCount = directionalCounterparties.length;
+
+    const exitedCount = directionalCounterparties.filter(
       (c) => c.signal === "EXITED"
     ).length;
-    const trimmingCount = counterparties.filter(
+    const trimmingCount = directionalCounterparties.filter(
       (c) => c.signal === "TRIMMING"
     ).length;
-    const holdingCount = counterparties.filter(
+    const holdingCount = directionalCounterparties.filter(
       (c) => c.signal === "HOLDING" || c.signal === "ACCUMULATING"
     ).length;
     const whaleExitRatioPct =
-      counterparties.length > 0
+      directionalWhaleCount > 0
         ? Number(
-            (((exitedCount + trimmingCount) / counterparties.length) * 100).toFixed(
-              1
-            )
+            (
+              ((exitedCount + trimmingCount) / directionalWhaleCount) *
+              100
+            ).toFixed(1)
           )
         : 0;
+
+    const rotationCounts = new Map<string, number>();
+    for (const c of directionalCounterparties) {
+      if (c.signal !== "EXITED" && c.signal !== "TRIMMING") continue;
+      for (const sym of c.rotatedInto) {
+        rotationCounts.set(sym, (rotationCounts.get(sym) ?? 0) + 1);
+      }
+    }
+    const topRotations = Array.from(rotationCounts.entries())
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 2)
+      .map(([sym]) => sym);
+    const rotationConsensus =
+      topRotations.length > 0 ? `Rotated to ${topRotations.join(", ")}` : null;
 
     const dexImpactPct =
       bundle.totalDexReserveUsd > 0
@@ -773,7 +918,26 @@ export async function runAutonomousCounterpartyAudit(
         dexImpactPct,
         holderDelta7dPct: bundle.holderDelta7dPct,
         exitedCount: exitedCount + trimmingCount,
-        auditedWhales: counterparties.length,
+        auditedWhales: directionalWhaleCount,
+        marketMakerCount,
+        security: bundle.security,
+      },
+      policy
+    );
+
+    const hypotheses = evaluateTokenHypotheses(
+      {
+        directionalWhaleCount,
+        exitedCount: exitedCount + trimmingCount,
+        marketMakerCount,
+        whaleExitRatioPct,
+        dexImpactPct,
+        top10ConcentrationPct: bundle.top10ConcentrationPct,
+        rawTop10ConcentrationPct: bundle.rawTop10ConcentrationPct,
+        excludedLpHoldersCount: bundle.excludedLpHoldersCount,
+        holderDelta7dPct: bundle.holderDelta7dPct,
+        security: bundle.security,
+        rotationConsensus,
       },
       policy
     );
@@ -792,6 +956,8 @@ export async function runAutonomousCounterpartyAudit(
           : 0,
       h24ChangePct: bundle.holding.h24ChangePct,
       top10ConcentrationPct: bundle.top10ConcentrationPct,
+      rawTop10ConcentrationPct: bundle.rawTop10ConcentrationPct,
+      excludedLpHoldersCount: bundle.excludedLpHoldersCount,
       topHolderPct: bundle.topHolderPct,
       holderCountNow: bundle.holderCountNow,
       holderDelta7dPct: bundle.holderDelta7dPct,
@@ -810,6 +976,11 @@ export async function runAutonomousCounterpartyAudit(
       exitedCount,
       trimmingCount,
       holdingCount,
+      marketMakerCount,
+      directionalWhaleCount,
+      rotationConsensus,
+      security: bundle.security,
+      hypotheses,
       whaleExitRatioPct,
       verdict: policyEval.verdict,
       suggestedUnwindPct: policyEval.suggestedUnwindPct,
@@ -823,7 +994,11 @@ export async function runAutonomousCounterpartyAudit(
     0
   );
   const auditedWhalesTotal = auditedTokens.reduce(
-    (s, t) => s + t.counterparties.length,
+    (s, t) => s + t.directionalWhaleCount,
+    0
+  );
+  const marketMakersExcludedTotal = auditedTokens.reduce(
+    (s, t) => s + t.marketMakerCount,
     0
   );
   const maxDexImpactPct = auditedTokens.reduce<number | null>((acc, t) => {
@@ -849,13 +1024,17 @@ export async function runAutonomousCounterpartyAudit(
 
   const headline =
     flaggedTokens.length > 0
-      ? `${flaggedTokens.length} of ${auditedTokens.length} audited positions show profitable whales rotating out`
+      ? `${flaggedTokens.length} of ${auditedTokens.length} positions show directional whales rotating out`
       : auditedTokens.length > 0
-        ? `Audited counterparties remain positioned across ${auditedTokens.length} tracked holdings`
+        ? marketMakersExcludedTotal > 0
+          ? `No directional whale exits across ${auditedTokens.length} holdings (${marketMakersExcludedTotal} MM bots filtered)`
+          : `Directional counterparties remain positioned across ${auditedTokens.length} tracked holdings`
         : "No volatile non-stablecoin positions detected in this wallet";
 
   const summary = prioritizedToken
-    ? `Audited ${shortAddr(walletAddress)} across ${auditedTokens.length} volatile holdings and checked ${auditedWhalesTotal} top trader wallets. Highest exposure is ${prioritizedToken.symbol} (${fmtUsd(prioritizedToken.valueUsd)}, ${prioritizedToken.verdict}) with ${prioritizedToken.exitedCount + prioritizedToken.trimmingCount} of ${prioritizedToken.counterparties.length} counterparties exiting.`
+    ? prioritizedToken.directionalWhaleCount > 0
+      ? `Audited ${shortAddr(walletAddress)} across ${auditedTokens.length} volatile holdings and checked ${auditedWhalesTotal} directional trader wallets. Priority position is ${prioritizedToken.symbol} (${fmtUsd(prioritizedToken.valueUsd)}, ${prioritizedToken.verdict}) with ${prioritizedToken.exitedCount + prioritizedToken.trimmingCount} of ${prioritizedToken.directionalWhaleCount} directional traders exiting.`
+      : `Audited ${shortAddr(walletAddress)} across ${auditedTokens.length} volatile holdings (${marketMakersExcludedTotal} high-frequency market makers excluded from exit scoring). Top holding is ${prioritizedToken.symbol} (${fmtUsd(prioritizedToken.valueUsd)}, ${prioritizedToken.verdict}).`
     : `Wallet holds ${fmtUsd(portfolioTotalUsd)} across ${totalHoldingsCount} Solana balances.`;
 
   const auditedAtIso = new Date().toISOString();
@@ -908,6 +1087,7 @@ export async function runAutonomousCounterpartyAudit(
     summary,
     exitedWhalesTotal,
     auditedWhalesTotal,
+    marketMakersExcludedTotal,
     maxDexImpactPct,
     policy,
     trace,

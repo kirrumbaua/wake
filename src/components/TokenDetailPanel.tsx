@@ -8,6 +8,7 @@ import {
 } from "@/components/ui/chart";
 import { Separator } from "@/components/ui/separator";
 import { fmtCount, fmtPct, fmtUsd } from "@/lib/agent/format";
+import { hasActiveAuthority } from "@/lib/agent/policy";
 import type { AuditedTokenReport } from "@/lib/agent/types";
 import { cn } from "@/lib/utils";
 
@@ -217,6 +218,33 @@ export function TokenDetailPanel({ token }: TokenDetailPanelProps) {
         </div>
 
         <Separator />
+
+        {token.security && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs tabular-nums text-muted-foreground">
+            <span>
+              GT score{" "}
+              <span className="font-medium text-foreground">
+                {token.security.gtScore !== null
+                  ? `${Math.round(token.security.gtScore)}/100`
+                  : "--"}
+              </span>
+            </span>
+            <span>
+              Mint{" "}
+              {token.security.mintAuthority === null
+                ? "unknown"
+                : hasActiveAuthority(token.security.mintAuthority)
+                  ? "active"
+                  : "renounced"}{" "}
+              | Freeze{" "}
+              {token.security.freezeAuthority === null
+                ? "unknown"
+                : hasActiveAuthority(token.security.freezeAuthority)
+                  ? "active"
+                  : "renounced"}
+            </span>
+          </div>
+        )}
 
         <div className="flex flex-col gap-1">
           <span className="text-xs text-muted-foreground">

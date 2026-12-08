@@ -88,7 +88,7 @@ export function TopBar({
               disabled={isLoading || connectingWallet}
               className="h-8 gap-1.5 border-border bg-card px-2.5 text-xs font-medium text-foreground hover:bg-secondary sm:px-3"
             >
-              <Wallet className="size-3.5 shrink-0" strokeWidth={1.5} />
+              <Wallet className="size-3.5 shrink-0" strokeWidth={1.75} />
               {connectingWallet ? (
                 <span>Connecting</span>
               ) : connectedWallet ? (
@@ -110,7 +110,7 @@ export function TopBar({
                 aria-label="Disconnect Solana wallet"
                 className="h-8 w-8 p-0 text-muted-foreground hover:text-foreground"
               >
-                <X className="size-3.5" strokeWidth={1.5} />
+                <X className="size-3.5" strokeWidth={1.75} />
               </Button>
             )}
           </div>
@@ -122,7 +122,7 @@ export function TopBar({
             onClick={onOpenMobileRail}
             className="h-8 gap-1.5 border-border bg-card px-2 text-xs sm:px-2.5 xl:hidden"
           >
-            <PanelRightOpen className="size-4" strokeWidth={1.5} />
+            <PanelRightOpen className="size-3.5" strokeWidth={1.75} />
             <span className="hidden sm:inline">Inspector</span>
           </Button>
 
@@ -134,9 +134,9 @@ export function TopBar({
             className="h-8 gap-1.5 bg-primary px-2.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 sm:px-3.5"
           >
             {isLoading ? (
-              <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.5} />
+              <RefreshCw className="size-3.5 animate-spin" strokeWidth={1.75} />
             ) : (
-              <Play className="size-3.5 fill-current" strokeWidth={1.5} />
+              <Play className="size-3.5" strokeWidth={1.75} />
             )}
             <span>{isLoading ? "Auditing" : "Run Audit"}</span>
           </Button>

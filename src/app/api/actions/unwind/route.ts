@@ -64,7 +64,7 @@ export async function GET(req: NextRequest) {
     const sym = token?.symbol ?? "SOL";
     const verdict = token?.verdict ?? report.overallVerdict;
     const exited = token
-      ? `${token.exitedCount + token.trimmingCount}/${token.counterparties.length}`
+      ? `${token.exitedCount + token.trimmingCount}/${token.directionalWhaleCount || token.counterparties.length}`
       : `${report.exitedWhalesTotal}/${report.auditedWhalesTotal}`;
     const posVal = fmtUsd(token?.valueUsd ?? report.auditedExposureUsd);
 
@@ -74,8 +74,8 @@ export async function GET(req: NextRequest) {
       {
         type: "action",
         icon,
-        title: `Wake: ${verdict} ${sym} (${exited} smart whales exiting)`,
-        description: `4-stage counterparty audit of ${shortAddr(walletParam)} (${posVal} in ${sym}). Sign a grounded on-chain unwind attestation or inspect the full Squads v4 proposal. Data via CoinGecko API.`,
+        title: `Wake: ${verdict} ${sym} (${exited} directional whales exiting)`,
+        description: `4-stage counterparty audit of ${shortAddr(walletParam)} (${posVal} in ${sym}). Sign a grounded on-chain unwind attestation or inspect the Squads v4 proposal. Data provided by CoinGecko (https://www.coingecko.com/en/api).`,
         label: `Unwind ${pct}% ${sym}`,
         links: {
           actions: [

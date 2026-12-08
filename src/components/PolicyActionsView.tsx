@@ -6,7 +6,7 @@ import { JupiterUnwindPanel } from "@/components/JupiterUnwindPanel";
 import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { Slider } from "@/components/ui/slider";
-import { fmtUsd } from "@/lib/agent/format";
+import { fmtUsd, shortAddr } from "@/lib/agent/format";
 import {
   DEFAULT_POLICY,
   type AuditedTokenReport,
@@ -20,7 +20,7 @@ interface PolicyActionsViewProps {
   policy: PolicyThresholds;
   onChangePolicy: (next: PolicyThresholds) => void;
   evaluatedTokens: AuditedTokenReport[];
-  priorityToken: AuditedTokenReport | null;
+  activeToken: AuditedTokenReport | null;
   proposal: SquadsUnwindProposal | null;
   connectedWallet: string | null;
   connectingWallet: boolean;
@@ -36,7 +36,7 @@ export function PolicyActionsView({
   policy,
   onChangePolicy,
   evaluatedTokens,
-  priorityToken,
+  activeToken,
   proposal,
   connectedWallet,
   connectingWallet,
@@ -68,12 +68,11 @@ export function PolicyActionsView({
       <div className="flex flex-wrap items-end justify-between gap-4 border-b border-border pb-5">
         <div className="flex flex-col gap-1">
           <h1 className="text-2xl font-medium tracking-[-0.025em] text-foreground">
-            Deterministic policy &amp; action armer
+            Policy &amp; action armer
           </h1>
           <p className="text-sm text-muted-foreground">
-            Zero external LLM key needed. Adjust threshold rules below to
-            re-evaluate live CoinGecko findings and regenerate the Squads v4
-            multisig unwind proposal immediately.
+            Tune exit, liquidity, and concentration rules below to re-score
+            holdings live and regenerate the Squads v4 proposal.
           </p>
         </div>
 
@@ -84,7 +83,7 @@ export function PolicyActionsView({
           onClick={() => onChangePolicy(DEFAULT_POLICY)}
           className="h-8 gap-1.5 border-border bg-card text-xs"
         >
-          <RotateCcw className="size-3.5" strokeWidth={1.5} />
+          <RotateCcw className="size-3.5" strokeWidth={1.75} />
           Reset defaults
         </Button>
       </div>
@@ -96,14 +95,14 @@ export function PolicyActionsView({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-foreground">
-                  Smart counterparty exit trigger
+                  Directional whale exit trigger
                 </span>
                 <span className="font-mono font-medium tabular-nums text-[#b73408]">
                   {policy.whaleExitRatioPct}%
                 </span>
               </div>
               <Slider
-                aria-label="Smart counterparty exit ratio threshold"
+                aria-label="Directional whale exit ratio threshold"
                 min={20}
                 max={100}
                 step={5}
@@ -113,8 +112,7 @@ export function PolicyActionsView({
                 }
               />
               <span className="text-[11px] text-muted-foreground">
-                Flags token when audited top whales exiting or trimming reach
-                this ratio
+                Flags token when non-MM directional whales exiting reach this ratio
               </span>
             </div>
 
@@ -123,14 +121,14 @@ export function PolicyActionsView({
             <div className="flex flex-col gap-2">
               <div className="flex items-center justify-between text-xs">
                 <span className="font-medium text-foreground">
-                  Top-10 holder concentration ceiling
+                  Non-LP top-10 concentration ceiling
                 </span>
                 <span className="font-mono font-medium tabular-nums text-foreground">
                   {policy.top10HolderPct}%
                 </span>
               </div>
               <Slider
-                aria-label="Top 10 holder concentration limit"
+                aria-label="Non-LP top 10 holder concentration limit"
                 min={15}
                 max={95}
                 step={5}
@@ -140,8 +138,7 @@ export function PolicyActionsView({
                 }
               />
               <span className="text-[11px] text-muted-foreground">
-                Triggers concentration penalty when top 10 accounts exceed this
-                supply share
+                Excludes known LP pools and CEX vaults before scoring concentration
               </span>
             </div>
 
@@ -167,8 +164,7 @@ export function PolicyActionsView({
                 }
               />
               <span className="text-[11px] text-muted-foreground">
-                Triggers liquidity penalty when your position exceeds this share
-                of top DEX pool reserves
+                Triggers liquidity penalty when position exceeds this share of pool reserves
               </span>
             </div>
 
@@ -194,8 +190,7 @@ export function PolicyActionsView({
                 }
               />
               <span className="text-[11px] text-muted-foreground">
-                Flags token when 7-day CoinGecko holder count drops past this
-                percentage
+                Flags token when 7-day CoinGecko holder count drops past this threshold
               </span>
             </div>
           </div>
@@ -216,8 +211,10 @@ export function PolicyActionsView({
                       {tok.symbol}
                     </span>
                     <span className="text-[11px] text-muted-foreground">
-                      {fmtUsd(tok.valueUsd)} | {Math.round(tok.whaleExitRatioPct)}%
-                      whales exiting
+                      {fmtUsd(tok.valueUsd)} |{" "}
+                      {tok.directionalWhaleCount > 0
+                        ? `${Math.round(tok.whaleExitRatioPct)}% directional exits`
+                        : `${tok.marketMakerCount} MM excluded`}
                     </span>
                   </div>
                   <span
@@ -241,12 +238,13 @@ export function PolicyActionsView({
           </div>
         </div>
 
-        {/* Right: Executable Jupiter Unwind + Live Squads v4 Proposal JSON */}
+        {/* Right: Executable Jupiter Unwind + Structured Squads v4 Summary */}
         <div className="flex flex-col gap-5">
           <JupiterUnwindPanel
+            key={activeToken?.mint ?? "policy-none"}
             auditedWallet={auditedWallet}
             auditedTokens={evaluatedTokens}
-            targetToken={priorityToken}
+            targetToken={activeToken}
             proposal={proposal}
             connectedWallet={connectedWallet}
             connectingWallet={connectingWallet}
@@ -254,11 +252,16 @@ export function PolicyActionsView({
             onExecuteSwap={onExecuteSwap}
           />
 
-          <div className="flex flex-col gap-3">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-medium text-foreground">
-                Squads v4 unwind proposal draft
-              </h2>
+          <div className="flex flex-col gap-3 rounded-2xl border border-border bg-card p-5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-col gap-0.5">
+                <h2 className="text-sm font-medium text-foreground">
+                  Squads v4 proposal summary
+                </h2>
+                <span className="text-xs text-muted-foreground">
+                  Ready for multisig review and Blink signing
+                </span>
+              </div>
               <div className="flex items-center gap-2">
                 <Button
                   type="button"
@@ -267,23 +270,24 @@ export function PolicyActionsView({
                   onClick={onOpenBlinkModal}
                   className="h-8 gap-1.5 border-border bg-card text-xs"
                 >
-                  <Zap className="size-3.5" strokeWidth={1.5} />
-                  Test Blink
+                  <Zap className="size-3.5" strokeWidth={1.75} />
+                  Arm Blink
                 </Button>
                 <Button
                   type="button"
+                  variant="outline"
                   size="sm"
                   onClick={copyJson}
-                  className="h-8 gap-1.5 text-xs"
+                  className="h-8 gap-1.5 border-border bg-card text-xs"
                 >
                   {copied ? (
                     <>
-                      <Check className="size-3.5" />
+                      <Check className="size-3.5" strokeWidth={1.75} />
                       Copied
                     </>
                   ) : (
                     <>
-                      <Copy className="size-3.5" />
+                      <Copy className="size-3.5" strokeWidth={1.75} />
                       Copy JSON
                     </>
                   )}
@@ -291,9 +295,61 @@ export function PolicyActionsView({
               </div>
             </div>
 
-            <pre className="max-h-[420px] overflow-auto rounded-2xl border border-border bg-card p-5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-all">
-              {proposalJson}
-            </pre>
+            {proposal ? (
+              <div className="flex flex-col gap-3">
+                <div className="grid grid-cols-2 gap-x-6 gap-y-3 border-y border-border py-3.5 text-xs tabular-nums">
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Action &amp; asset
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {proposal.action} {proposal.tokenSymbol}
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Trim allocation
+                    </span>
+                    <span className="font-medium text-foreground">
+                      {proposal.unwindPercent}% ({fmtUsd(proposal.estimatedValueUsd)})
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Slippage cap
+                    </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {proposal.maxSlippageBps} bps
+                    </span>
+                  </div>
+                  <div className="flex flex-col gap-0.5">
+                    <span className="text-[11px] text-muted-foreground">
+                      Audit hash
+                    </span>
+                    <span className="font-mono font-medium text-foreground">
+                      {proposal.auditHash}
+                    </span>
+                  </div>
+                  <div className="col-span-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>Vault authority {shortAddr(proposal.vaultAuthority, 6, 6)}</span>
+                    <span>{proposal.provenanceEndpoints.length} grounded calls</span>
+                  </div>
+                </div>
+
+                <details className="group">
+                  <summary className="cursor-pointer text-xs font-medium text-muted-foreground hover:text-foreground">
+                    View raw JSON payload
+                  </summary>
+                  <pre className="mt-2.5 max-h-[260px] overflow-auto rounded-lg border border-border bg-[#f7f6f2] p-3.5 font-mono text-xs leading-relaxed text-foreground whitespace-pre-wrap break-all">
+                    {proposalJson}
+                  </pre>
+                </details>
+              </div>
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                No volatile positions available to build a Squads proposal.
+              </p>
+            )}
           </div>
         </div>
       </div>

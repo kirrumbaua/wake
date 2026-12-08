@@ -26,12 +26,13 @@ import { Switch } from "@/components/ui/switch";
 import { Tabs, TabsContent } from "@/components/ui/tabs";
 import { fmtPct } from "@/lib/agent/format";
 import {
+  evaluateTokenHypotheses,
   evaluateTokenPolicy,
   highestVerdict,
   isValidSolanaAddress,
 } from "@/lib/agent/policy";
 import { WALLET_PRESETS } from "@/lib/agent/presets";
-import { buildBlinkUnwindUrl } from "@/lib/agent/squads";
+import { buildActiveTokenProposal } from "@/lib/agent/squads";
 import { diffAuditSnapshots } from "@/lib/agent/watch";
 import { useSolanaWallet } from "@/lib/solanaWallet";
 import {
@@ -95,7 +96,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
   const wallet = useSolanaWallet();
 
-  // Re-evaluate verdicts live in client whenever user drags Policy thresholds
+  // Re-evaluate verdicts and hypotheses live whenever user adjusts Policy thresholds
   const evaluatedReport = useMemo<WalletAuditReport>(() => {
     const tokens: AuditedTokenReport[] = report.auditedTokens.map((tok) => {
       const ev = evaluateTokenPolicy(
@@ -105,7 +106,25 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           dexImpactPct: tok.dexImpactPct,
           holderDelta7dPct: tok.holderDelta7dPct,
           exitedCount: tok.exitedCount + tok.trimmingCount,
-          auditedWhales: tok.counterparties.length,
+          auditedWhales: tok.directionalWhaleCount,
+          marketMakerCount: tok.marketMakerCount,
+          security: tok.security,
+        },
+        policy
+      );
+      const hypotheses = evaluateTokenHypotheses(
+        {
+          directionalWhaleCount: tok.directionalWhaleCount,
+          exitedCount: tok.exitedCount + tok.trimmingCount,
+          marketMakerCount: tok.marketMakerCount,
+          whaleExitRatioPct: tok.whaleExitRatioPct,
+          dexImpactPct: tok.dexImpactPct,
+          top10ConcentrationPct: tok.top10ConcentrationPct,
+          rawTop10ConcentrationPct: tok.rawTop10ConcentrationPct,
+          excludedLpHoldersCount: tok.excludedLpHoldersCount,
+          holderDelta7dPct: tok.holderDelta7dPct,
+          security: tok.security,
+          rotationConsensus: tok.rotationConsensus,
         },
         policy
       );
@@ -114,6 +133,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
         verdict: ev.verdict,
         suggestedUnwindPct: ev.suggestedUnwindPct,
         rationale: ev.rationale,
+        hypotheses,
       };
     });
 
@@ -123,9 +143,11 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
     );
     const headline =
       flagged.length > 0
-        ? `${flagged.length} of ${tokens.length} audited positions show profitable whales rotating out`
+        ? `${flagged.length} of ${tokens.length} positions show directional whales rotating out`
         : tokens.length > 0
-          ? `Audited counterparties remain positioned across ${tokens.length} tracked holdings`
+          ? report.marketMakersExcludedTotal > 0
+            ? `No directional whale exits across ${tokens.length} holdings (${report.marketMakersExcludedTotal} MM bots filtered)`
+            : `Directional counterparties remain positioned across ${tokens.length} tracked holdings`
           : "No volatile non-stablecoin positions detected in this wallet";
 
     const verdictWeight = { UNWIND: 3, TRIM: 2, WATCH: 1, HOLD: 0 } as const;
@@ -137,51 +159,6 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           b.valueUsd - a.valueUsd
       )[0] ?? null;
 
-    const origin =
-      typeof window !== "undefined"
-        ? window.location.origin
-        : "http://localhost:3000";
-
-    const squadsProposal: SquadsUnwindProposal | null =
-      priority && report.squadsProposal
-        ? {
-            ...report.squadsProposal,
-            action: priority.verdict,
-            tokenMint: priority.mint,
-            tokenSymbol: priority.symbol,
-            unwindPercent:
-              priority.suggestedUnwindPct > 0
-                ? priority.suggestedUnwindPct
-                : 25,
-            estimatedAmountToken: Number(
-              (
-                priority.balance *
-                ((priority.suggestedUnwindPct > 0
-                  ? priority.suggestedUnwindPct
-                  : 25) /
-                  100)
-              ).toFixed(4)
-            ),
-            estimatedValueUsd: Number(
-              (
-                priority.valueUsd *
-                ((priority.suggestedUnwindPct > 0
-                  ? priority.suggestedUnwindPct
-                  : 25) /
-                  100)
-              ).toFixed(2)
-            ),
-            blinkActionUrl: buildBlinkUnwindUrl(
-              origin,
-              report.walletAddress,
-              priority.mint,
-              priority.suggestedUnwindPct || 25,
-              priority.symbol
-            ),
-            evidenceSummary: priority.rationale.join("; "),
-          }
-        : report.squadsProposal;
-
     return {
       ...report,
       auditedTokens: tokens,
@@ -189,7 +166,6 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
       headline,
       policy,
       topActionMint: priority?.mint ?? null,
-      squadsProposal,
     };
   }, [report, policy]);
 
@@ -201,16 +177,20 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
     );
   }, [evaluatedReport.auditedTokens, selectedMint]);
 
-  const priorityToken = useMemo<AuditedTokenReport | null>(() => {
-    return (
-      evaluatedReport.auditedTokens.find(
-        (t) => t.mint === evaluatedReport.topActionMint
-      ) ??
-      activeToken ??
-      evaluatedReport.auditedTokens[0] ??
-      null
-    );
-  }, [evaluatedReport.auditedTokens, evaluatedReport.topActionMint, activeToken]);
+  const activeProposal = useMemo<SquadsUnwindProposal | null>(() => {
+    if (!activeToken) return evaluatedReport.squadsProposal;
+    const origin =
+      typeof window !== "undefined"
+        ? window.location.origin
+        : "http://localhost:3000";
+    return buildActiveTokenProposal({
+      walletAddress: evaluatedReport.walletAddress,
+      token: activeToken,
+      origin,
+      endpoints: evaluatedReport.trace.map((t) => t.endpoint),
+      createdAtIso: evaluatedReport.auditedAtIso,
+    });
+  }, [activeToken, evaluatedReport]);
 
   const activeWhale = useMemo<CounterpartyWhaleAudit | null>(() => {
     if (!activeToken) return null;
@@ -356,20 +336,20 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           onOpenMobileRail={() => setMobileRailOpen(true)}
         />
 
-        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-6 pb-16 sm:px-6 lg:pt-8">
+        <main className="mx-auto w-full max-w-[1280px] flex-1 px-4 pt-5 pb-14 sm:px-6 lg:pt-6">
           {/* Open Wallet Launcher & Preset Strip */}
-          <div className="mb-7 flex flex-col gap-3 border-b border-border pb-5">
+          <div className="mb-5 flex flex-col gap-2.5 border-b border-border pb-4">
             <form
               onSubmit={(e) => {
                 e.preventDefault();
                 void runAuditForWallet(walletInput, false);
               }}
-              className="flex flex-wrap items-center gap-2.5"
+              className="flex flex-col gap-2.5 sm:flex-row sm:items-center"
             >
-              <div className="relative min-w-0 flex-1 basis-[240px]">
+              <div className="relative min-w-0 w-full sm:flex-1">
                 <Search
-                  className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
-                  strokeWidth={1.5}
+                  className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground"
+                  strokeWidth={1.75}
                 />
                 <Input
                   value={walletInput}
@@ -380,31 +360,33 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                 />
               </div>
 
-              <Button
-                type="submit"
-                variant="outline"
-                size="sm"
-                disabled={isLoading}
-                className="h-9 border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-secondary"
-              >
-                Trace wallet
-              </Button>
+              <div className="flex items-center justify-between gap-2.5 sm:contents">
+                <Button
+                  type="submit"
+                  variant="outline"
+                  size="sm"
+                  disabled={isLoading}
+                  className="h-9 border-border bg-card px-4 text-xs font-medium text-foreground hover:bg-secondary"
+                >
+                  Trace wallet
+                </Button>
 
-              <label className="ml-auto inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                <Radio
-                  className={cn(
-                    "size-3.5",
-                    autoWatch ? "text-[#d9481e]" : "text-muted-foreground"
-                  )}
-                  strokeWidth={1.5}
-                />
-                <span>Auto-watch (60s)</span>
-                <Switch
-                  checked={autoWatch}
-                  onCheckedChange={setAutoWatch}
-                  aria-label="Toggle autonomous 60 second watch mode"
-                />
-              </label>
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-muted-foreground sm:ml-auto">
+                  <Radio
+                    className={cn(
+                      "size-3.5",
+                      autoWatch ? "text-[#d9481e]" : "text-muted-foreground"
+                    )}
+                    strokeWidth={1.75}
+                  />
+                  <span>Auto-watch (60s)</span>
+                  <Switch
+                    checked={autoWatch}
+                    onCheckedChange={setAutoWatch}
+                    aria-label="Toggle autonomous 60 second watch mode"
+                  />
+                </label>
+              </div>
             </form>
 
             <div className="flex flex-wrap items-center gap-1.5">
@@ -453,11 +435,11 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
           {/* Tab 1: Main Console (Asymmetric Open Stage + ONE Sticky Elevated Card at xl) */}
           <TabsContent value="console" className="mt-0">
             <div className="grid grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,1fr)_372px] xl:gap-10">
-              <div className="flex min-w-0 flex-col gap-7">
+              <div className="flex min-w-0 flex-col gap-5">
                 {/* Editorial Verdict Headline + Hairline-Divided Telemetry (Zero 4-Box KPI Grid) */}
                 <NumberFlowGroup>
-                  <div className="flex flex-col gap-5">
-                    <div className="flex flex-col gap-2">
+                  <div className="flex flex-col gap-3.5">
+                    <div className="flex flex-col gap-1.5">
                       <div className="flex flex-wrap items-baseline gap-2.5 text-xs">
                         <span className="text-muted-foreground">
                           Autonomous counterparty verdict
@@ -476,7 +458,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                       </p>
                     </div>
 
-                    <div className="grid grid-cols-2 gap-y-4 border-y border-border py-4 sm:grid-cols-4 sm:divide-x sm:divide-border">
+                    <div className="grid grid-cols-2 gap-y-4 border-y border-border py-3 sm:grid-cols-4 sm:divide-x sm:divide-border">
                       <div className="flex flex-col gap-1 sm:pr-5">
                         <span className="text-xs text-muted-foreground">
                           Portfolio value
@@ -519,7 +501,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
                       <div className="flex flex-col gap-1 sm:px-5">
                         <span className="text-xs text-muted-foreground">
-                          Whales exiting
+                          Directional exits
                         </span>
                         <span
                           className={cn(
@@ -532,8 +514,10 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                           {evaluatedReport.exitedWhalesTotal} /{" "}
                           {evaluatedReport.auditedWhalesTotal}
                         </span>
-                        <span className="text-xs text-muted-foreground">
-                          Wallets audited
+                        <span className="text-xs tabular-nums text-muted-foreground">
+                          {evaluatedReport.marketMakersExcludedTotal > 0
+                            ? `${evaluatedReport.marketMakersExcludedTotal} MM bots excluded`
+                            : "Directional wallets"}
                         </span>
                       </div>
 
@@ -580,6 +564,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
                   report={evaluatedReport}
                   activeToken={activeToken}
                   activeWhale={activeWhale}
+                  activeProposal={activeProposal}
                   onOpenUnwindModal={() => setUnwindOpen(true)}
                   onOpenBlinkModal={() => setBlinkOpen(true)}
                   onOpenSquadsModal={() => setSquadsOpen(true)}
@@ -603,8 +588,8 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
               policy={policy}
               onChangePolicy={setPolicy}
               evaluatedTokens={evaluatedReport.auditedTokens}
-              priorityToken={priorityToken}
-              proposal={evaluatedReport.squadsProposal}
+              activeToken={activeToken}
+              proposal={activeProposal}
               connectedWallet={wallet.address}
               connectingWallet={wallet.connecting}
               onConnectWallet={() => void handleConnectOnly()}
@@ -622,8 +607,16 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
           <footer className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
             <span>
-              Data via CoinGecko API and Solana Mainnet RPC. Deterministic
-              4-stage policy engine requires zero external LLM keys.
+              Data provided by{" "}
+              <a
+                href="https://www.coingecko.com/en/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                CoinGecko
+              </a>{" "}
+              and Solana Mainnet RPC.
             </span>
             <span>Built by kakarot.sh (@0xkakarotsh)</span>
           </footer>
@@ -646,6 +639,7 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
             report={evaluatedReport}
             activeToken={activeToken}
             activeWhale={activeWhale}
+            activeProposal={activeProposal}
             onOpenUnwindModal={() => {
               setMobileRailOpen(false);
               setUnwindOpen(true);
@@ -665,8 +659,8 @@ export function WakeConsole({ initialReport }: WakeConsoleProps) {
 
       <ActionModals
         report={evaluatedReport}
-        priorityToken={priorityToken}
-        proposal={evaluatedReport.squadsProposal}
+        activeToken={activeToken}
+        proposal={activeProposal}
         connectedWallet={wallet.address}
         connectingWallet={wallet.connecting}
         onConnectWallet={() => void handleConnectOnly()}

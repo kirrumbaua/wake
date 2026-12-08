@@ -316,14 +316,14 @@ export async function POST(req: NextRequest) {
     }
 
     const tranchePrefix = trancheFallback
-      ? `Full ${unwindPct}% clip exceeded single-tx pool depth; auto-sized first executable split tranche (${executedPct}% clip, ${tranchesCount} tranches to complete). `
+      ? `Split into ${tranchesCount} tranches (${executedPct}% clip) for pool depth. `
       : "";
 
     const simulationNote = connectedWallet
       ? simError
-        ? `${tranchePrefix}Connected wallet lacks sufficient token or SOL balance for this unwind size. Route and v0 envelope were verified on Solana Mainnet RPC.`
-        : `${tranchePrefix}Connected wallet ready to sign and execute on Solana mainnet.`
-      : `${tranchePrefix}Dry-run simulated on Solana Mainnet RPC against the audited wallet. Connect Phantom or Solflare holding this token to sign and execute.`;
+        ? `${tranchePrefix}Connected wallet lacks sufficient token or SOL balance; mainnet route verified.`
+        : `${tranchePrefix}Simulated on Solana mainnet. Ready to sign.`
+      : `${tranchePrefix}Simulated on Solana mainnet. Connect Phantom or Solflare to sign.`;
 
     const payload: JupiterUnwindResponse = {
       quoted: true,

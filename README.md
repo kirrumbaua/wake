@@ -6,9 +6,9 @@
 - **Live Solana Actions Blink:** [https://wake-green.vercel.app/api/actions/unwind](https://wake-green.vercel.app/api/actions/unwind)
 - **Source Repository:** [https://github.com/kirrumbaua/wake](https://github.com/kirrumbaua/wake)
 
-Wake runs as a live **Web Agent Console** (with 1-click Phantom/Solflare wallet audit and executable Jupiter Swap v1 unwinds), a headless **CLI agent** (with autonomous watch-mode diff alerts), and a **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. Zero external LLM API keys are required: all verdicts, Jupiter unwind swaps, Solana Actions v2.2.1 Blinks, and Squads v4 unwind proposal drafts are deterministically grounded in live CoinGecko API and Solana Mainnet RPC telemetry.
+Wake runs as a live **Web Agent Console** (with 1-click Phantom/Solflare wallet audit and executable Jupiter Swap v1 unwinds), a headless **CLI agent** (with autonomous watch-mode diff alerts), and a 5-tool **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. All verdicts, market-maker filtering, rotation traces, Jupiter unwind swaps, Solana Actions v2.2.1 Blinks, and Squads v4 proposal drafts are deterministically grounded in live CoinGecko API and Solana Mainnet RPC telemetry.
 
-Data via CoinGecko API and Solana Mainnet RPC.
+[Data provided by CoinGecko](https://www.coingecko.com/en/api) and Solana Mainnet RPC.
 
 ## Screenshots
 
@@ -16,16 +16,27 @@ Data via CoinGecko API and Solana Mainnet RPC.
 |---|---|
 | ![Wake Console and Counterparty Trail](docs/screenshots/01_console_counterparty_trail.png) | ![Wake Holder Velocity and DEX Depth](docs/screenshots/02_holder_velocity_dex_depth.png) |
 
-| Jupiter Swap v1 Split-Tranche Unwind Simulation | Deterministic Policy Sliders & Squads v4 Proposal |
+| Jupiter Swap v1 Split-Tranche Unwind Simulation | Policy Rules & Squads v4 Proposal |
 |---|---|
 | ![Wake Jupiter Split-Tranche Unwind Simulation](docs/screenshots/03_jupiter_split_tranche_unwind.png) | ![Wake Deterministic Policy and Squads v4 Proposal](docs/screenshots/04_policy_squads_v4.png) |
 
-## How the 4-Stage Audit Pipeline Works
+## How Coingecko API is used
 
-1. **Stage 1 (Target Wallet & Mainnet Telemetry):** Fetches `/onchain/wallets/{address}/balances?networks=solana`, `/onchain/wallets/{address}/pnl?networks=solana`, and live Solana Mainnet RPC `getEpochInfo()` (`@solana/web3.js`). Filters stablecoins and dust to prioritize volatile SPL exposure.
-2. **Stage 2 (Top Traders, Liquidity Depth & Insights):** For each audited volatile holding, queries `/onchain/networks/solana/tokens/{mint}/top_traders` (with automatic fallback to `/top_holders` if a legacy mint returns HTTP 404), `/top_holders`, `/holders_chart?days=7`, `/pools` (`reserve_in_usd` exit impact), and `/insights`.
-3. **Stage 3 (Top Trader Wallet Audit):** Checks each top profitable trader's **own** `/onchain/wallets/{whale}/pnl?networks=solana`, `/balances?networks=solana`, and `/onchain/networks/solana/wallets/{whale}/trades` to determine whether profitable traders sharing your exact positions are `EXITED`, `TRIMMING`, `HOLDING`, or `ACCUMULATING`.
-4. **Stage 4 (Deterministic Policy & Solana Unwind Actions):** Evaluates configurable thresholds (whale exit ratio, top-10 concentration, DEX pool impact, 7-day holder bleed), emits a grounded verdict (`HOLD`, `WATCH`, `TRIM`, `UNWIND`) with full endpoint-by-endpoint trace provenance, and arms an executable Jupiter Swap v1 mainnet unwind (with Solana Mainnet RPC simulation fallback), a Solana Actions v2.2.1 Blink (`/api/actions/unwind`, `/actions.json`), and a deterministic Squads v4 multisig unwind proposal JSON stamped with a SHA-256 audit hash.
+Every score, chart, trader dossier, hypothesis check, and rotation trace pulls directly from 8 CoinGecko Pro & Onchain API endpoints (`server-side`, `CLI`, and `stdio MCP`):
+
+1. `/onchain/wallets/{address}/balances?networks=solana` and `/onchain/wallets/{address}/pnl?networks=solana`: discovers the target wallet's live balances, USD exposure, and lifetime PnL while excluding stablecoins and dust.
+2. `/onchain/networks/solana/tokens/{mint}/top_traders` (with automatic fallback to `/top_holders`): identifies top profitable traders per volatile SPL holding and filters out high-frequency market makers (`MARKET_MAKER` classification) so bot churn never triggers false unwind alarms.
+3. `/onchain/networks/solana/tokens/{mint}/top_holders` and `/holders_chart?days=7`: strips known LP pools and CEX vaults to measure true non-LP top-10 holder concentration alongside 7-day holder velocity.
+4. `/onchain/networks/solana/tokens/{mint}/pools` and `/tokens/{mint}/info`: checks top Solana DEX reserve depth (`reserve_in_usd`) for wallet exit impact plus GeckoTerminal GT score, mint authority, and freeze authority risk.
+5. `/onchain/wallets/{whale}/pnl`, `/balances`, `/onchain/networks/solana/wallets/{whale}/trades`, and `/insights`: audits each directional trader's own balance and recent swaps to separate exits from holds, trace where exiting whales rotated capital next (`USDC/SOL` risk-off vs new SPL positions), and surface CoinGecko AI Coin Insights.
+
+## How Solana is used
+
+1. **Solana Mainnet RPC Telemetry & Dry-Run Simulation (`@solana/web3.js`):** Fetches live `getEpochInfo()` slot/epoch state and runs `simulateTransaction` on generated v0 unwind swaps to report exact compute units and transaction byte size before signing.
+2. **Wallet Connection & Mainnet Signing:** 1-click Phantom / Solflare browser connection via Solana Wallet Standard to audit any connected address or sign executable unwind swaps.
+3. **Jupiter Swap v1 Split-Tranche Execution (`POST /api/jupiter/unwind`, `POST /api/solana/send`):** Quotes real Jupiter Swap v1 routes to USDC with automatic split-tranche sizing if pool depth rejects full clips.
+4. **Solana Actions v2.2.1 Blink (`GET /actions.json`, `GET | POST | OPTIONS /api/actions/unwind`):** Serves CORS-compliant Action metadata and builds valid base64 `VersionedTransaction` v0 Memo attestations ready for Blinks wallets.
+5. **Squads v4 Multisig Unwind Drafts (`src/lib/agent/squads.ts`):** Generates deterministic Squads v4 unwind proposal payloads stamped with a SHA-256 audit hash, DEX-scaled slippage cap, and exact CoinGecko endpoint provenance.
 
 ## Quickstart
 
@@ -77,11 +88,12 @@ Start directly with `npm run mcp`, or add to your MCP client config:
 }
 ```
 
-Exposed MCP tools:
-- `audit_wallet_counterparties`: Full 4-stage audit with trace provenance and armed Solana payloads.
+Exposed MCP tools (5):
+- `audit_wallet_counterparties`: Full 4-stage audit with trace provenance, MM filtering, and armed Solana payloads.
 - `inspect_token_whales`: Detailed whale exit audit, 7D holder velocity, and DEX reserves for a mint.
 - `build_unwind_proposal`: Deterministic Squads v4 proposal JSON + Solana Blink URL.
 - `watch_wallet_diff`: Re-audits live and computes escalation diffs against the previous snapshot.
+- `trace_whale_rotations`: Returns non-MM exiting directional whales, where their capital rotated next, and 4 grounded token risk hypotheses.
 
 ## Solana Actions & API Routes
 
@@ -100,4 +112,4 @@ npm run lint
 npm run build
 ```
 
-Built by `kakarot.sh` (`@0xkakarotsh`). Data via CoinGecko API and Solana Mainnet RPC.
+Built by `kakarot.sh` (`@0xkakarotsh`). [Data provided by CoinGecko](https://www.coingecko.com/en/api) and Solana Mainnet RPC.

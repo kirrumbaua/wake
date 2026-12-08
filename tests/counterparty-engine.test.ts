@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   classifyWhaleCounterparty,
   computeHolderDelta7d,
+  computeNonLpTop10Pct,
+  extractRotationDestinations,
   isValidSolanaAddress,
   selectAuditableHoldings,
 } from "@/lib/agent/policy";
@@ -112,16 +114,16 @@ describe("Hop-3 whale counterparty exit classifier", () => {
     expect(res.signalReason.toLowerCase()).toContain("exited");
   });
 
-  it("flags a high-frequency market maker (>2500 fills) as bot-like while still classifying remaining inventory", () => {
+  it("classifies high-frequency market makers as MARKET_MAKER instead of EXITED", () => {
     const res = classifyWhaleCounterparty({
       address: "7dGrdJRYtsNR8UYxZ3TnifXGjGc9eRYLq9sELwYpuuUu",
       source: "top_trader",
       tokenRealizedPnlUsd: 3_250_811,
       tokenBuyUsd: 10_793_635,
       tokenSellUsd: 14_044_446,
-      buyCount: 12002,
-      sellCount: 12639,
-      tokenBalanceRemaining: null,
+      buyCount: 6958,
+      sellCount: 23009,
+      tokenBalanceRemaining: 0,
       walletTotalBalanceUsd: 4_100_000,
       walletTotalRealizedPnlUsd: 9_500_000,
       recentSellCount: 4,
@@ -129,7 +131,74 @@ describe("Hop-3 whale counterparty exit classifier", () => {
     });
 
     expect(res.isBotLike).toBe(true);
-    expect(res.signal).toBe("EXITED");
+    expect(res.signal).toBe("MARKET_MAKER");
+    expect(res.signalReason.toLowerCase()).toContain("market maker");
+  });
+
+  it("classifies mid-volume balanced two-sided churn (>=400 fills) as MARKET_MAKER", () => {
+    const res = classifyWhaleCounterparty({
+      address: "MMArb11111111111111111111111111111111111111",
+      source: "top_trader",
+      tokenRealizedPnlUsd: 42_000,
+      tokenBuyUsd: 800_000,
+      tokenSellUsd: 842_000,
+      buyCount: 250,
+      sellCount: 260,
+      tokenBalanceRemaining: 0,
+      walletTotalBalanceUsd: 1_200_000,
+      walletTotalRealizedPnlUsd: 350_000,
+      recentSellCount: 3,
+      recentBuyCount: 3,
+    });
+
+    expect(res.isBotLike).toBe(true);
+    expect(res.signal).toBe("MARKET_MAKER");
+  });
+
+  it("strips LP pool and CEX vault wallets from top-10 concentration", () => {
+    const res = computeNonLpTop10Pct([
+      { label: "Raydium Authority V4 Pool", percentage: "18.5" },
+      { label: "Binance Hot Wallet", percentage: "11.5" },
+      { label: null, percentage: "12.0" },
+      { label: "Whale Vault", percentage: "8.0" },
+      { label: null, percentage: "5.0" },
+    ]);
+
+    expect(res.rawTop10Pct).toBeCloseTo(55.0, 2);
+    expect(res.adjustedTop10Pct).toBeCloseTo(17.0, 2);
+    expect(res.excludedPoolCount).toBe(3);
+  });
+
+  it("extracts volatile SPL rotation destinations before falling back to USDC/SOL risk-off", () => {
+    const targetMint = "8x5VqbHA8D7NkD52uNuS5nnt3PwA8pLD34ymskeSo2Wn";
+    const splRotation = extractRotationDestinations({
+      targetMint,
+      balances: [
+        { address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", valueUsd: 84_000 },
+        { address: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", valueUsd: 21_500 },
+        { address: "DustMint11111111111111111111111111111111111", symbol: "DUST", valueUsd: 120 },
+        { address: targetMint, symbol: "ZEREBRO", valueUsd: 0 },
+      ],
+      recentTrades: [
+        { kind: "buy", toTokenAddress: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN" },
+        { kind: "sell", fromTokenAddress: targetMint },
+        { kind: "buy", toTokenAddress: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263" },
+      ],
+    });
+
+    expect(splRotation.rotatedInto).toEqual(["JUP", "BONK"]);
+    expect(splRotation.rotationSummary).toContain("Rotated into JUP, BONK");
+
+    const riskOff = extractRotationDestinations({
+      targetMint,
+      balances: [
+        { address: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", symbol: "USDC", valueUsd: 420_000 },
+      ],
+      recentTrades: [{ kind: "sell", fromTokenAddress: targetMint }],
+    });
+
+    expect(riskOff.rotatedInto).toEqual(["USDC"]);
+    expect(riskOff.rotationSummary?.toLowerCase()).toContain("risk-off");
   });
 
   it("flags active net buyers holding live token inventory as ACCUMULATING or HOLDING", () => {

@@ -106,7 +106,7 @@ server.tool(
               wallet: report.walletAddress,
               auditedAtIso: report.auditedAtIso,
               token,
-              attribution: "Data via CoinGecko API",
+              attribution: "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
             },
             null,
             2
@@ -213,6 +213,75 @@ server.tool(
         {
           type: "text" as const,
           text: JSON.stringify(diff, null, 2),
+        },
+      ],
+    };
+  }
+);
+
+server.tool(
+  "trace_whale_rotations",
+  "Filter out market makers and return directional counterparty exits, where those whales rotated capital next, and 4 grounded token risk hypotheses.",
+  {
+    wallet: z.string().describe("Solana wallet base58 public key"),
+    mint: z.string().optional().describe("Optional SPL mint to inspect"),
+  },
+  async ({ wallet, mint }) => {
+    const trimmed = wallet.trim();
+    if (!isValidSolanaAddress(trimmed)) {
+      return {
+        isError: true,
+        content: [
+          {
+            type: "text" as const,
+            text: `Invalid Solana wallet address: ${wallet}`,
+          },
+        ],
+      };
+    }
+
+    const report =
+      lastAuditByWallet.get(trimmed) ??
+      (await runAutonomousCounterpartyAudit({ walletAddress: trimmed }));
+    lastAuditByWallet.set(trimmed, report);
+
+    const tokens = mint
+      ? report.auditedTokens.filter((t) => t.mint === mint.trim())
+      : report.auditedTokens;
+
+    return {
+      content: [
+        {
+          type: "text" as const,
+          text: JSON.stringify(
+            {
+              wallet: report.walletAddress,
+              auditedAtIso: report.auditedAtIso,
+              marketMakersExcludedTotal: report.marketMakersExcludedTotal,
+              tokens: tokens.map((tok) => ({
+                symbol: tok.symbol,
+                mint: tok.mint,
+                verdict: tok.verdict,
+                directionalWhales: tok.directionalWhaleCount,
+                marketMakersExcluded: tok.marketMakerCount,
+                rotationConsensus: tok.rotationConsensus,
+                hypotheses: tok.hypotheses,
+                exitingWhales: tok.counterparties
+                  .filter((c) => c.signal === "EXITED" || c.signal === "TRIMMING")
+                  .map((c) => ({
+                    address: c.address,
+                    signal: c.signal,
+                    tokenRealizedPnlUsd: c.tokenRealizedPnlUsd,
+                    rotatedInto: c.rotatedInto,
+                    rotationSummary: c.rotationSummary,
+                  })),
+              })),
+              attribution:
+                "Data provided by CoinGecko (https://www.coingecko.com/en/api)",
+            },
+            null,
+            2
+          ),
         },
       ],
     };

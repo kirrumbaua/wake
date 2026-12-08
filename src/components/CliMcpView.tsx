@@ -29,6 +29,11 @@ const MCP_TOOLS = [
     args: "{ wallet }",
     desc: "Re-runs a fresh live audit and compares against the prior snapshot to detect new smart-money exits, liquidity drops, or verdict escalations.",
   },
+  {
+    name: "trace_whale_rotations",
+    args: "{ wallet, mint? }",
+    desc: "Filters out high-frequency market makers, traces where exiting directional whales rotated capital next, and returns 4 grounded risk hypotheses.",
+  },
 ];
 
 export function CliMcpView({ activeWallet }: CliMcpViewProps) {
@@ -77,7 +82,7 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
           <code className="font-mono text-xs text-foreground">
             COINGECKO_API_KEY
           </code>{" "}
-          configured. Run autonomous watch loops in terminal or attach all 4
+          configured. Run autonomous watch loops in terminal or attach all 5
           tools directly to Claude Desktop, Cursor, or Antigravity via stdio
           MCP.
         </p>
@@ -89,7 +94,7 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-sm font-medium text-foreground">
-                <Terminal className="size-4 text-muted-foreground" strokeWidth={1.5} />
+                <Terminal className="size-3.5 text-muted-foreground" strokeWidth={1.75} />
                 Single-pass grounded audit
               </span>
               <Button
@@ -100,9 +105,9 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
                 className="h-7 gap-1 border-border bg-card px-2.5 text-xs"
               >
                 {copiedId === "cli1" ? (
-                  <Check className="size-3.5" />
+                  <Check className="size-3.5" strokeWidth={1.75} />
                 ) : (
-                  <Copy className="size-3.5" />
+                  <Copy className="size-3.5" strokeWidth={1.75} />
                 )}
                 {copiedId === "cli1" ? "Copied" : "Copy"}
               </Button>
@@ -125,9 +130,9 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
                 className="h-7 gap-1 border-border bg-card px-2.5 text-xs"
               >
                 {copiedId === "cli2" ? (
-                  <Check className="size-3.5" />
+                  <Check className="size-3.5" strokeWidth={1.75} />
                 ) : (
-                  <Copy className="size-3.5" />
+                  <Copy className="size-3.5" strokeWidth={1.75} />
                 )}
                 {copiedId === "cli2" ? "Copied" : "Copy"}
               </Button>
@@ -150,9 +155,9 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
                 className="h-7 gap-1 border-border bg-card px-2.5 text-xs"
               >
                 {copiedId === "mcp" ? (
-                  <Check className="size-3.5" />
+                  <Check className="size-3.5" strokeWidth={1.75} />
                 ) : (
-                  <Copy className="size-3.5" />
+                  <Copy className="size-3.5" strokeWidth={1.75} />
                 )}
                 {copiedId === "mcp" ? "Copied" : "Copy"}
               </Button>
@@ -166,7 +171,7 @@ export function CliMcpView({ activeWallet }: CliMcpViewProps) {
         {/* Right: Exposed MCP Tools */}
         <div className="flex flex-col gap-3">
           <h2 className="text-sm font-medium text-foreground">
-            Exposed stdio MCP tools (4)
+            Exposed stdio MCP tools (5)
           </h2>
           <div className="divide-y divide-border rounded-2xl border border-border bg-card">
             {MCP_TOOLS.map((tool) => (

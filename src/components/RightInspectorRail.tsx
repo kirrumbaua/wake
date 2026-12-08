@@ -1,13 +1,14 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowRightLeft, ArrowUpRight, ExternalLink, FileJson, Zap } from "lucide-react";
+import { ArrowLeftRight, ArrowUpRight, Braces, ExternalLink, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { fmtUsd, shortAddr } from "@/lib/agent/format";
 import type {
   AuditedTokenReport,
   CounterpartyWhaleAudit,
+  SquadsUnwindProposal,
+  TokenHypothesisStatus,
   WalletAuditReport,
 } from "@/lib/agent/types";
 import { cn } from "@/lib/utils";
@@ -16,16 +17,31 @@ interface RightInspectorRailProps {
   report: WalletAuditReport;
   activeToken: AuditedTokenReport | null;
   activeWhale: CounterpartyWhaleAudit | null;
+  activeProposal: SquadsUnwindProposal | null;
   onOpenUnwindModal: () => void;
   onOpenBlinkModal: () => void;
   onOpenSquadsModal: () => void;
   className?: string;
 }
 
+function hypothesisBadge(status: TokenHypothesisStatus): {
+  label: string;
+  className: string;
+} {
+  if (status === "SUPPORTED") {
+    return { label: "Supported", className: "text-[#b73408]" };
+  }
+  if (status === "RULED_OUT") {
+    return { label: "Ruled out", className: "text-[#097962]" };
+  }
+  return { label: "Inconclusive", className: "text-muted-foreground" };
+}
+
 export function RightInspectorRail({
   report,
   activeToken,
   activeWhale,
+  activeProposal,
   onOpenUnwindModal,
   onOpenBlinkModal,
   onOpenSquadsModal,
@@ -52,7 +68,25 @@ export function RightInspectorRail({
           ? "Accumulating"
           : activeWhale?.signal === "HOLDING"
             ? "Holding inventory"
-            : "Unclassified";
+            : activeWhale?.signal === "MARKET_MAKER"
+              ? "Market maker"
+              : "Unclassified";
+
+  const isActionableExit =
+    activeToken?.verdict === "UNWIND" || activeToken?.verdict === "TRIM";
+
+  const actionTone =
+    activeToken?.verdict === "UNWIND"
+      ? "text-[#b73408]"
+      : activeToken?.verdict === "TRIM" || activeToken?.verdict === "WATCH"
+        ? "text-[#8f5a06]"
+        : "text-[#097962]";
+
+  const actionSummary = activeToken
+    ? isActionableExit
+      ? `${activeToken.verdict} ${activeProposal?.unwindPercent ?? activeToken.suggestedUnwindPct}% ${activeToken.symbol}`
+      : `${activeToken.verdict} ${activeToken.symbol}`
+    : report.overallVerdict;
 
   return (
     <aside
@@ -104,10 +138,11 @@ export function RightInspectorRail({
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between gap-2 text-xs">
                   <span className="text-muted-foreground">
-                    {activeWhale.source === "top_trader"
-                      ? "Top profitable trader"
-                      : "Top supply holder"}
-                    {activeWhale.isBotLike ? " (high-frequency)" : ""}
+                    {activeWhale.signal === "MARKET_MAKER"
+                      ? "Excluded from exit score"
+                      : activeWhale.source === "top_trader"
+                        ? "Directional trader"
+                        : "Top supply holder"}
                   </span>
                   <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                     <span className={cn("size-1.5 rounded-full", statusColor)} />
@@ -122,13 +157,17 @@ export function RightInspectorRail({
                   className="inline-flex w-fit items-center gap-1.5 font-mono text-sm font-medium text-foreground underline decoration-border underline-offset-4 hover:decoration-foreground"
                 >
                   <span>{shortAddr(activeWhale.address, 8, 6)}</span>
-                  <ExternalLink className="size-3.5 text-muted-foreground" strokeWidth={1.5} />
+                  <ExternalLink
+                    className="size-3.5 text-muted-foreground"
+                    strokeWidth={1.75}
+                  />
                 </a>
-              </div>
 
-              {/* Grounded Finding Callout */}
-              <div className="rounded-xl border border-border bg-[#f7f6f2] p-3.5 text-xs leading-relaxed text-foreground">
-                {activeWhale.signalReason}
+                {activeWhale.rotationSummary && (
+                  <span className="text-xs font-medium text-[#b73408]">
+                    {activeWhale.rotationSummary}
+                  </span>
+                )}
               </div>
 
               {/* Counterparty Metrics Grid */}
@@ -137,7 +176,14 @@ export function RightInspectorRail({
                   <span className="text-[11px] text-muted-foreground">
                     {activeToken?.symbol ?? "Token"} realized PnL
                   </span>
-                  <span className="text-sm font-medium text-[#097962]">
+                  <span
+                    className={cn(
+                      "text-sm font-medium",
+                      (activeWhale.tokenRealizedPnlUsd ?? 0) >= 0
+                        ? "text-[#097962]"
+                        : "text-[#b73408]"
+                    )}
+                  >
                     {fmtUsd(activeWhale.tokenRealizedPnlUsd, { signed: true })}
                   </span>
                 </div>
@@ -172,27 +218,41 @@ export function RightInspectorRail({
                 </div>
               </div>
 
-              {/* Token Policy Rationale */}
-              {activeToken && (
+              {/* Grounded 4-Hypothesis Check */}
+              {activeToken && activeToken.hypotheses.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <span className="text-xs font-medium text-foreground">
-                    Policy checks on {activeToken.symbol}
+                    Checks on {activeToken.symbol}
                   </span>
-                  <ul className="flex flex-col gap-1.5 text-xs leading-relaxed text-muted-foreground">
-                    {activeToken.rationale.map((line, i) => (
-                      <li key={i} className="flex items-start gap-2">
-                        <span className="mt-1.5 size-1 shrink-0 rounded-full bg-[#d9481e]" />
-                        <span>{line}</span>
-                      </li>
-                    ))}
-                  </ul>
+                  <div className="flex flex-col divide-y divide-border/70">
+                    {activeToken.hypotheses.map((hyp) => {
+                      const badge = hypothesisBadge(hyp.status);
+                      return (
+                        <div
+                          key={hyp.id}
+                          className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0"
+                        >
+                          <div className="flex items-center justify-between gap-2 text-xs">
+                            <span className="font-medium text-foreground">
+                              {hyp.title}
+                            </span>
+                            <span className={cn("shrink-0 font-medium", badge.className)}>
+                              {badge.label}
+                            </span>
+                          </div>
+                          <span className="text-[11px] leading-snug text-muted-foreground">
+                            {hyp.evidence}
+                          </span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               )}
             </>
           ) : (
             <div className="py-6 text-center text-xs text-muted-foreground">
-              Select a top trader node on the left to inspect its realized PnL
-              and balance audit.
+              Select a trader node to inspect its PnL, balance, and rotation.
             </div>
           )}
         </div>
@@ -226,15 +286,14 @@ export function RightInspectorRail({
         </div>
       )}
 
-      {/* Grounded Action Arming Footer */}
-      <Separator />
-      <div className="flex flex-col gap-3 bg-[#f7f6f2]/80 p-4">
+      {/* Grounded Action Arming Footer (Always Synced to Selected Token) */}
+      <div className="flex flex-col gap-3 border-t border-border p-4">
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-muted-foreground">Armed autonomous action</span>
-          <span className="font-medium text-[#b73408] tabular-nums">
-            {report.squadsProposal
-              ? `${report.squadsProposal.action} ${report.squadsProposal.unwindPercent}% ${report.squadsProposal.tokenSymbol}`
-              : report.overallVerdict}
+          <span className="text-muted-foreground">
+            {isActionableExit ? "Recommended action" : "Position status"}
+          </span>
+          <span className={cn("font-medium tabular-nums", actionTone)}>
+            {actionSummary}
           </span>
         </div>
 
@@ -244,8 +303,10 @@ export function RightInspectorRail({
           onClick={onOpenUnwindModal}
           className="h-9 w-full gap-1.5 bg-primary text-xs font-medium text-primary-foreground hover:bg-primary/90"
         >
-          <ArrowRightLeft className="size-3.5" strokeWidth={1.5} />
-          Jupiter Unwind Swap
+          <ArrowLeftRight className="size-3.5" strokeWidth={1.75} />
+          {isActionableExit
+            ? "Simulate & execute"
+            : `Simulate ${activeToken?.symbol ?? ""} trim`}
         </Button>
 
         <div className="grid grid-cols-2 gap-2">
@@ -256,7 +317,7 @@ export function RightInspectorRail({
             onClick={onOpenBlinkModal}
             className="h-8 gap-1.5 border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
           >
-            <Zap className="size-3.5" strokeWidth={1.5} />
+            <Zap className="size-3.5" strokeWidth={1.75} />
             Arm Blink
           </Button>
           <Button
@@ -266,14 +327,14 @@ export function RightInspectorRail({
             onClick={onOpenSquadsModal}
             className="h-8 gap-1.5 border-border bg-card text-xs font-medium text-foreground hover:bg-secondary"
           >
-            <FileJson className="size-3.5" strokeWidth={1.5} />
+            <Braces className="size-3.5" strokeWidth={1.75} />
             Squads JSON
           </Button>
         </div>
 
-        {report.squadsProposal && (
+        {activeProposal && (
           <div className="flex items-center justify-between text-[11px] tabular-nums text-muted-foreground">
-            <span>Audit hash {report.squadsProposal.auditHash}</span>
+            <span>Audit hash {activeProposal.auditHash}</span>
             <a
               href="/actions.json"
               target="_blank"
@@ -281,7 +342,7 @@ export function RightInspectorRail({
               className="inline-flex items-center gap-0.5 text-[#b73408] underline underline-offset-2"
             >
               actions.json
-              <ArrowUpRight className="size-3" strokeWidth={1.5} />
+              <ArrowUpRight className="size-3.5" strokeWidth={1.75} />
             </a>
           </div>
         )}

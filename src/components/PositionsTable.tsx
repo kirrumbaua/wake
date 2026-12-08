@@ -55,10 +55,10 @@ export function PositionsTable({
                 Value
               </TableHead>
               <TableHead className="text-right text-xs font-medium text-muted-foreground">
-                Whales exiting
+                Directional exits
               </TableHead>
               <TableHead className="hidden text-right text-xs font-medium text-muted-foreground sm:table-cell">
-                Top 10 supply
+                Non-LP top 10
               </TableHead>
               <TableHead className="hidden text-right text-xs font-medium text-muted-foreground md:table-cell">
                 DEX impact
@@ -106,16 +106,24 @@ export function PositionsTable({
                       {fmtUsd(tok.valueUsd)}
                     </TableCell>
                     <TableCell className="py-3 text-right">
-                      <span
-                        className={cn(
-                          exiting > 0
-                            ? "font-medium text-[#b73408]"
-                            : "text-foreground"
-                        )}
-                      >
-                        {exiting}/{tok.counterparties.length} (
-                        {Math.round(tok.whaleExitRatioPct)}%)
-                      </span>
+                      {tok.directionalWhaleCount > 0 ? (
+                        <span
+                          className={cn(
+                            exiting > 0
+                              ? "font-medium text-[#b73408]"
+                              : "text-foreground"
+                          )}
+                        >
+                          {exiting}/{tok.directionalWhaleCount} (
+                          {Math.round(tok.whaleExitRatioPct)}%)
+                        </span>
+                      ) : tok.marketMakerCount > 0 ? (
+                        <span className="text-muted-foreground">
+                          MM only ({tok.marketMakerCount})
+                        </span>
+                      ) : (
+                        <span className="text-muted-foreground">--</span>
+                      )}
                     </TableCell>
                     <TableCell className="hidden py-3 text-right text-muted-foreground sm:table-cell">
                       {fmtPct(tok.top10ConcentrationPct, { decimals: 1 })}

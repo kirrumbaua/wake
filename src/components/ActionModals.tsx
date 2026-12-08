@@ -19,7 +19,7 @@ import type {
 
 interface ActionModalsProps {
   report: WalletAuditReport;
-  priorityToken: AuditedTokenReport | null;
+  activeToken: AuditedTokenReport | null;
   proposal: SquadsUnwindProposal | null;
   connectedWallet: string | null;
   connectingWallet: boolean;
@@ -37,7 +37,7 @@ interface ActionModalsProps {
 
 export function ActionModals({
   report,
-  priorityToken,
+  activeToken,
   proposal,
   connectedWallet,
   connectingWallet,
@@ -108,7 +108,7 @@ export function ActionModals({
       }
     } catch (err) {
       setBlinkTestResult(
-        err instanceof Error ? err.message : "Failed to test Blink"
+        err instanceof Error ? err.message : "Failed to preview Blink"
       );
     } finally {
       setTestingBlink(false);
@@ -121,25 +121,26 @@ export function ActionModals({
         <DialogContent className="border-border bg-card text-foreground sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="text-base font-medium">
-              Jupiter Swap v1 Mainnet Unwind
+              Jupiter Swap v1 Unwind
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Build and simulate a live Solana Mainnet v0 unwind swap via
-              Jupiter Swap v1, or sign and broadcast directly with Phantom or
-              Solflare.
+              Live Jupiter route and Solana mainnet simulation for{" "}
+              {activeToken?.symbol ?? proposal?.tokenSymbol ?? "position"}.
             </DialogDescription>
           </DialogHeader>
 
           <JupiterUnwindPanel
+            key={activeToken?.mint ?? "none"}
             auditedWallet={report.walletAddress}
             auditedTokens={report.auditedTokens}
-            targetToken={priorityToken}
+            targetToken={activeToken}
             proposal={proposal}
             connectedWallet={connectedWallet}
             connectingWallet={connectingWallet}
             onConnectWallet={onConnectWallet}
             onExecuteSwap={onExecuteSwap}
             compact
+            embedded
           />
         </DialogContent>
       </Dialog>
@@ -148,12 +149,11 @@ export function ActionModals({
         <DialogContent className="border-border bg-card text-foreground sm:max-w-xl">
           <DialogHeader>
             <DialogTitle className="text-base font-medium">
-              Solana Actions v2.2.1 Unwind Blink
+              Solana Action Blink
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Grounded in live CoinGecko API counterparty audit data. Supports
-              GET metadata, OPTIONS CORS preflight, and POST Solana v0
-              transaction construction.
+              Shareable Action URL for one-click{" "}
+              {proposal?.tokenSymbol ?? "position"} unwind signing.
             </DialogDescription>
           </DialogHeader>
 
@@ -177,7 +177,7 @@ export function ActionModals({
                   className="inline-flex items-center gap-1 text-xs text-[#b73408] underline underline-offset-2"
                 >
                   GET metadata
-                  <ExternalLink className="size-3.5" strokeWidth={1.5} />
+                  <ExternalLink className="size-3.5" strokeWidth={1.75} />
                 </a>
                 <a
                   href="/actions.json"
@@ -198,8 +198,8 @@ export function ActionModals({
                   disabled={testingBlink}
                   className="h-8 gap-1.5 text-xs"
                 >
-                  <Play className="size-3.5" strokeWidth={1.5} />
-                  {testingBlink ? "Testing POST" : "Test POST Tx"}
+                  <Play className="size-3.5" strokeWidth={1.75} />
+                  {testingBlink ? "Previewing" : "Preview transaction"}
                 </Button>
                 <Button
                   type="button"
@@ -209,12 +209,12 @@ export function ActionModals({
                 >
                   {copiedId === "blink" ? (
                     <>
-                      <Check className="size-3.5" />
+                      <Check className="size-3.5" strokeWidth={1.75} />
                       Copied
                     </>
                   ) : (
                     <>
-                      <Copy className="size-3.5" />
+                      <Copy className="size-3.5" strokeWidth={1.75} />
                       Copy Blink URL
                     </>
                   )}
@@ -229,11 +229,11 @@ export function ActionModals({
         <DialogContent className="border-border bg-card text-foreground sm:max-w-2xl">
           <DialogHeader>
             <DialogTitle className="text-base font-medium">
-              Squads v4 Multisig Unwind Proposal JSON
+              Squads v4 Proposal
             </DialogTitle>
             <DialogDescription className="text-xs text-muted-foreground">
-              Deterministic proposal draft stamped with SHA-256 audit hash and
-              every CoinGecko API provenance endpoint.
+              Signed audit hash and unwind draft for{" "}
+              {proposal?.tokenSymbol ?? "position"} ready for Squads v4.
             </DialogDescription>
           </DialogHeader>
 
@@ -250,7 +250,7 @@ export function ActionModals({
                 onClick={downloadSquadsJson}
                 className="h-8 gap-1.5 text-xs"
               >
-                <Download className="size-3.5" strokeWidth={1.5} />
+                <Download className="size-3.5" strokeWidth={1.75} />
                 Download JSON
               </Button>
               <Button
@@ -261,12 +261,12 @@ export function ActionModals({
               >
                 {copiedId === "squads" ? (
                   <>
-                    <Check className="size-3.5" />
+                    <Check className="size-3.5" strokeWidth={1.75} />
                     Copied
                   </>
                 ) : (
                   <>
-                    <Copy className="size-3.5" />
+                    <Copy className="size-3.5" strokeWidth={1.75} />
                     Copy Proposal
                   </>
                 )}

@@ -5,7 +5,31 @@ export type WhaleSignal =
   | "TRIMMING"
   | "HOLDING"
   | "ACCUMULATING"
+  | "MARKET_MAKER"
   | "UNKNOWN";
+
+export type TokenHypothesisId =
+  | "directional_exit"
+  | "exit_liquidity"
+  | "holder_concentration"
+  | "token_security";
+
+export type TokenHypothesisStatus = "SUPPORTED" | "RULED_OUT" | "INCONCLUSIVE";
+
+export interface TokenHypothesis {
+  id: TokenHypothesisId;
+  title: string;
+  status: TokenHypothesisStatus;
+  evidence: string;
+  endpoint: string;
+}
+
+export interface TokenSecurityInfo {
+  gtScore: number | null;
+  mintAuthority: string | null;
+  freezeAuthority: string | null;
+  launchpad: string | null;
+}
 
 export interface PolicyThresholds {
   whaleExitRatioPct: number;
@@ -67,6 +91,8 @@ export interface CounterpartyWhaleAudit {
   signal: WhaleSignal;
   signalReason: string;
   isBotLike: boolean;
+  rotatedInto: string[];
+  rotationSummary: string | null;
 }
 
 export interface HolderPoint {
@@ -103,6 +129,13 @@ export interface AuditedTokenReport {
   exitedCount: number;
   trimmingCount: number;
   holdingCount: number;
+  marketMakerCount: number;
+  directionalWhaleCount: number;
+  rawTop10ConcentrationPct: number | null;
+  excludedLpHoldersCount: number;
+  rotationConsensus: string | null;
+  security: TokenSecurityInfo | null;
+  hypotheses: TokenHypothesis[];
   whaleExitRatioPct: number;
   verdict: VerdictAction;
   suggestedUnwindPct: number;
@@ -149,6 +182,7 @@ export interface WalletAuditReport {
   summary: string;
   exitedWhalesTotal: number;
   auditedWhalesTotal: number;
+  marketMakersExcludedTotal: number;
   maxDexImpactPct: number | null;
   policy: PolicyThresholds;
   trace: HopTraceEntry[];

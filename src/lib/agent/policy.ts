@@ -2,12 +2,17 @@ import {
   DEFAULT_POLICY,
   type HolderPoint,
   type PolicyThresholds,
+  type TokenHypothesis,
+  type TokenSecurityInfo,
   type VerdictAction,
   type WalletHolding,
   type WhaleSignal,
 } from "./types";
 
 const BASE58_SOLANA_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+
+export const KNOWN_POOL_OR_PROGRAM_LABELS =
+  /(pool|vault|raydium|orca|meteora|jupiter|binance|okx|bybit|coinbase|kraken|burn|pump\.fun)/i;
 
 const STABLECOIN_SYMBOLS = new Set([
   "USDC",
@@ -99,13 +104,38 @@ export interface WhaleClassifyInput {
   recentBuyCount: number;
 }
 
+export function isMarketMakerFlow(
+  buyCount: number,
+  sellCount: number,
+  label?: string | null
+): boolean {
+  if (label && KNOWN_POOL_OR_PROGRAM_LABELS.test(label)) {
+    return true;
+  }
+  const totalFills = buyCount + sellCount;
+  if (totalFills >= 1000) return true;
+  if (totalFills >= 400 && sellCount > 0 && buyCount > 0) {
+    const ratio = buyCount / sellCount;
+    if (ratio >= 0.35 && ratio <= 2.85) return true;
+  }
+  return false;
+}
+
 export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
   signal: WhaleSignal;
   signalReason: string;
   isBotLike: boolean;
 } {
-  const totalFills = input.buyCount + input.sellCount;
-  const isBotLike = totalFills >= 2500;
+  const isBotLike = isMarketMakerFlow(input.buyCount, input.sellCount);
+
+  if (isBotLike) {
+    return {
+      signal: "MARKET_MAKER",
+      signalReason: "High-frequency market maker (excluded from exit score)",
+      isBotLike: true,
+    };
+  }
+
   const sellRatio =
     input.tokenBuyUsd && input.tokenBuyUsd > 0 && input.tokenSellUsd !== null
       ? input.tokenSellUsd / input.tokenBuyUsd
@@ -116,7 +146,6 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
 
   // Case 1: Profitable top trader who sold out to zero or near-zero remaining token balance
   if (input.source === "top_trader" && remainingZero) {
-    const realized = input.tokenRealizedPnlUsd ?? 0;
     const totalBal = input.walletTotalBalanceUsd;
     const totalRealized = input.walletTotalRealizedPnlUsd;
 
@@ -128,8 +157,8 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
     ) {
       return {
         signal: "EXITED",
-        signalReason: `Exited token after realizing ${fmtCompactSigned(realized)}; full Solana wallet sits at ${fmtCompactPlain(totalBal)} vs ${fmtCompactSigned(totalRealized)} lifetime PnL`,
-        isBotLike,
+        signalReason: "Exited position and withdrew majority of realized profits",
+        isBotLike: false,
       };
     }
 
@@ -139,8 +168,8 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
     ) {
       return {
         signal: "EXITED",
-        signalReason: `Exited position after realizing ${fmtCompactSigned(realized)} (${input.sellCount} sells vs ${input.buyCount} buys, 0 token balance left)`,
-        isBotLike,
+        signalReason: "Exited position completely with zero remaining balance",
+        isBotLike: false,
       };
     }
   }
@@ -152,8 +181,8 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
   ) {
     return {
       signal: "TRIMMING",
-      signalReason: `Recent on-chain flow leans sell (${input.recentSellCount} sells vs ${input.recentBuyCount} buys in latest wallet trades)`,
-      isBotLike,
+      signalReason: "Actively trimming via recent on-chain sells",
+      isBotLike: false,
     };
   }
 
@@ -165,8 +194,8 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
   ) {
     return {
       signal: "TRIMMING",
-      signalReason: `Distributing into strength (${input.sellCount} sells vs ${input.buyCount} buys while retaining residual inventory)`,
-      isBotLike,
+      signalReason: "Distributing inventory while holding residual tokens",
+      isBotLike: false,
     };
   }
 
@@ -178,8 +207,8 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
   ) {
     return {
       signal: "ACCUMULATING",
-      signalReason: `Active net accumulation with live token inventory (${input.buyCount} buys vs ${input.sellCount} sells)`,
-      isBotLike,
+      signalReason: "Net accumulating with live on-chain inventory",
+      isBotLike: false,
     };
   }
 
@@ -187,19 +216,154 @@ export function classifyWhaleCounterparty(input: WhaleClassifyInput): {
   if (!remainingZero) {
     return {
       signal: "HOLDING",
-      signalReason:
-        input.walletTotalBalanceUsd !== null
-          ? `Holding active balance inside a ${fmtCompactPlain(input.walletTotalBalanceUsd)} Solana portfolio`
-          : "Retaining active on-chain token balance",
-      isBotLike,
+      signalReason: "Holding active on-chain token inventory",
+      isBotLike: false,
     };
   }
 
   return {
     signal: "UNKNOWN",
-    signalReason: "Insufficient recent trade or remaining balance telemetry",
-    isBotLike,
+    signalReason: "Insufficient recent trade or balance telemetry",
+    isBotLike: false,
   };
+}
+
+export function computeNonLpTop10Pct(
+  holders: Array<{ label?: string | null; percentage?: string | number | null }>
+): {
+  rawTop10Pct: number | null;
+  adjustedTop10Pct: number | null;
+  excludedPoolCount: number;
+} {
+  if (holders.length === 0) {
+    return { rawTop10Pct: null, adjustedTop10Pct: null, excludedPoolCount: 0 };
+  }
+
+  const toPct = (v: string | number | null | undefined): number => {
+    if (v === null || v === undefined || v === "") return 0;
+    const n = typeof v === "number" ? v : Number(v);
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const top10 = holders.slice(0, 10);
+  const rawTop10Pct = Number(
+    top10.reduce((sum, h) => sum + toPct(h.percentage), 0).toFixed(2)
+  );
+
+  let excludedPoolCount = 0;
+  const nonPoolTop10: number[] = [];
+  for (const h of top10) {
+    if (h.label && KNOWN_POOL_OR_PROGRAM_LABELS.test(h.label)) {
+      excludedPoolCount += 1;
+    } else {
+      nonPoolTop10.push(toPct(h.percentage));
+    }
+  }
+
+  const adjustedTop10Pct =
+    nonPoolTop10.length > 0
+      ? Number(nonPoolTop10.reduce((sum, p) => sum + p, 0).toFixed(2))
+      : 0;
+
+  return { rawTop10Pct, adjustedTop10Pct, excludedPoolCount };
+}
+
+export function extractRotationDestinations(input: {
+  targetMint: string;
+  balances: Array<{ address?: string; symbol?: string; valueUsd?: number }>;
+  recentTrades: Array<{
+    kind?: string;
+    fromTokenAddress?: string;
+    toTokenAddress?: string;
+  }>;
+}): {
+  rotatedInto: string[];
+  rotationSummary: string | null;
+} {
+  const symbolByMint = new Map<string, { symbol: string; valueUsd: number }>();
+  for (const b of input.balances) {
+    const addr = (b.address ?? "").trim();
+    const sym = (b.symbol ?? "").trim();
+    if (!addr || !sym || addr === input.targetMint) continue;
+    const val = b.valueUsd ?? 0;
+    const prev = symbolByMint.get(addr);
+    if (!prev || val > prev.valueUsd) {
+      symbolByMint.set(addr, { symbol: sym, valueUsd: val });
+    }
+  }
+
+  const volatileRotations: string[] = [];
+  const riskOffAssets: string[] = [];
+
+  const pushDestination = (sym: string) => {
+    const upper = sym.toUpperCase();
+    if (isStablecoinSymbol(upper) || upper === "SOL" || upper === "WSOL") {
+      if (!riskOffAssets.includes(upper)) riskOffAssets.push(upper);
+    } else if (!volatileRotations.includes(sym)) {
+      volatileRotations.push(sym);
+    }
+  };
+
+  for (const tr of input.recentTrades) {
+    if ((tr.kind ?? "").toLowerCase() !== "buy") continue;
+    const toMint = (tr.toTokenAddress ?? "").trim();
+    if (!toMint || toMint === input.targetMint) continue;
+    const match = symbolByMint.get(toMint);
+    if (match && match.valueUsd >= 500) {
+      pushDestination(match.symbol);
+    }
+  }
+
+  const sortedBalances = [...input.balances]
+    .filter(
+      (b) =>
+        b.address &&
+        b.address !== input.targetMint &&
+        (b.valueUsd ?? 0) >= 500 &&
+        Boolean(b.symbol)
+    )
+    .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0));
+
+  for (const b of sortedBalances) {
+    if (volatileRotations.length >= 3) break;
+    pushDestination((b.symbol ?? "").trim());
+  }
+
+  if (volatileRotations.length > 0) {
+    const top = volatileRotations.slice(0, 2);
+    return {
+      rotatedInto: top,
+      rotationSummary: `Rotated into ${top.join(", ")}`,
+    };
+  }
+
+  if (riskOffAssets.length > 0) {
+    const top = riskOffAssets.slice(0, 2);
+    return {
+      rotatedInto: top,
+      rotationSummary: `Moved to ${top.join(", ")} (risk-off)`,
+    };
+  }
+
+  return { rotatedInto: [], rotationSummary: null };
+}
+
+export function hasActiveAuthority(val: string | null | undefined): boolean {
+  if (!val) return false;
+  const norm = val.trim().toLowerCase();
+  if (
+    !norm ||
+    norm === "no" ||
+    norm === "false" ||
+    norm === "null" ||
+    norm === "none" ||
+    norm === "renounced" ||
+    norm === "disabled" ||
+    norm === "revoked"
+  ) {
+    return false;
+  }
+  return true;
 }
 
 export function computeHolderDelta7d(series: HolderPoint[]): number | null {
@@ -219,6 +383,8 @@ export interface TokenPolicyInput {
   holderDelta7dPct: number | null;
   exitedCount: number;
   auditedWhales: number;
+  marketMakerCount?: number;
+  security?: TokenSecurityInfo | null;
 }
 
 export function evaluateTokenPolicy(
@@ -231,20 +397,25 @@ export function evaluateTokenPolicy(
 } {
   const rationale: string[] = [];
   let riskScore = 0;
+  const mmCount = input.marketMakerCount ?? 0;
 
-  if (
+  if (input.auditedWhales === 0 && mmCount > 0) {
+    rationale.push(
+      `${mmCount} market maker${mmCount > 1 ? "s" : ""} excluded from exit score; no directional whale exits detected`
+    );
+  } else if (
     input.auditedWhales > 0 &&
     input.whaleExitRatioPct >= thresholds.whaleExitRatioPct
   ) {
     const heavyExit = input.whaleExitRatioPct >= 66;
     riskScore += heavyExit ? 3 : 2;
     rationale.push(
-      `${input.exitedCount} of ${input.auditedWhales} audited smart counterparties (${Math.round(input.whaleExitRatioPct)}%) exited or trimmed above the ${thresholds.whaleExitRatioPct}% policy limit`
+      `${input.exitedCount} of ${input.auditedWhales} directional whales (${Math.round(input.whaleExitRatioPct)}%) exited above the ${thresholds.whaleExitRatioPct}% limit`
     );
   } else if (input.exitedCount > 0 && input.auditedWhales > 0) {
     riskScore += 1;
     rationale.push(
-      `${input.exitedCount} of ${input.auditedWhales} audited counterparties exited (${Math.round(input.whaleExitRatioPct)}%)`
+      `${input.exitedCount} of ${input.auditedWhales} directional whales exited (${Math.round(input.whaleExitRatioPct)}%)`
     );
   }
 
@@ -254,7 +425,7 @@ export function evaluateTokenPolicy(
   ) {
     riskScore += input.top10ConcentrationPct >= 65 ? 2 : 1;
     rationale.push(
-      `Top 10 holders control ${input.top10ConcentrationPct.toFixed(1)}% of supply (policy limit ${thresholds.top10HolderPct}%)`
+      `Non-LP top 10 holders control ${input.top10ConcentrationPct.toFixed(1)}% of supply (limit ${thresholds.top10HolderPct}%)`
     );
   }
 
@@ -264,7 +435,7 @@ export function evaluateTokenPolicy(
   ) {
     riskScore += input.dexImpactPct >= 15 ? 2 : 1;
     rationale.push(
-      `Position equals ${input.dexImpactPct.toFixed(2)}% of top Solana DEX pool reserves (policy limit ${thresholds.dexImpactPct}%)`
+      `Position equals ${input.dexImpactPct.toFixed(2)}% of top DEX pool reserves (limit ${thresholds.dexImpactPct}%)`
     );
   }
 
@@ -274,13 +445,25 @@ export function evaluateTokenPolicy(
   ) {
     riskScore += 1;
     rationale.push(
-      `Holder base contracted ${input.holderDelta7dPct.toFixed(2)}% over 7 days (policy trigger ${thresholds.holderBleed7dPct}%)`
+      `Holder base contracted ${input.holderDelta7dPct.toFixed(2)}% over 7 days (limit ${thresholds.holderBleed7dPct}%)`
     );
+  }
+
+  if (
+    input.security &&
+    (hasActiveAuthority(input.security.mintAuthority) ||
+      hasActiveAuthority(input.security.freezeAuthority))
+  ) {
+    riskScore += 1;
+    const flags: string[] = [];
+    if (hasActiveAuthority(input.security.mintAuthority)) flags.push("mint authority active");
+    if (hasActiveAuthority(input.security.freezeAuthority)) flags.push("freeze authority active");
+    rationale.push(`Token security flag: ${flags.join(", ")}`);
   }
 
   if (rationale.length === 0) {
     rationale.push(
-      "Audited counterparties remain positioned and DEX exit depth stays within policy bounds"
+      "Directional counterparties remain positioned and DEX exit depth stays within policy bounds"
     );
   }
 
@@ -296,6 +479,129 @@ export function evaluateTokenPolicy(
   return { verdict: "HOLD", suggestedUnwindPct: 0, rationale };
 }
 
+export interface TokenHypothesesInput {
+  directionalWhaleCount: number;
+  exitedCount: number;
+  marketMakerCount: number;
+  whaleExitRatioPct: number;
+  dexImpactPct: number | null;
+  top10ConcentrationPct: number | null;
+  rawTop10ConcentrationPct?: number | null;
+  excludedLpHoldersCount?: number;
+  holderDelta7dPct: number | null;
+  security: TokenSecurityInfo | null;
+  rotationConsensus?: string | null;
+}
+
+export function evaluateTokenHypotheses(
+  input: TokenHypothesesInput,
+  thresholds: PolicyThresholds = DEFAULT_POLICY
+): TokenHypothesis[] {
+  const directionalStatus: TokenHypothesis["status"] =
+    input.directionalWhaleCount === 0
+      ? "INCONCLUSIVE"
+      : input.whaleExitRatioPct >= thresholds.whaleExitRatioPct
+        ? "SUPPORTED"
+        : "RULED_OUT";
+
+  const directionalEvidence =
+    input.directionalWhaleCount === 0
+      ? input.marketMakerCount > 0
+        ? `${input.marketMakerCount} market makers filtered; 0 directional whales verified`
+        : "No directional trader history indexed"
+      : `${input.exitedCount}/${input.directionalWhaleCount} directional exited (${Math.round(input.whaleExitRatioPct)}%)${input.rotationConsensus ? `; ${input.rotationConsensus}` : ""}`;
+
+  const liquidityStatus: TokenHypothesis["status"] =
+    input.dexImpactPct === null
+      ? "INCONCLUSIVE"
+      : input.dexImpactPct >= thresholds.dexImpactPct
+        ? "SUPPORTED"
+        : "RULED_OUT";
+
+  const liquidityEvidence =
+    input.dexImpactPct === null
+      ? "No active DEX reserve quote indexed"
+      : `${input.dexImpactPct.toFixed(2)}% position share of top pool TVL (limit ${thresholds.dexImpactPct}%)`;
+
+  const holderBreach =
+    (input.top10ConcentrationPct !== null &&
+      input.top10ConcentrationPct >= thresholds.top10HolderPct) ||
+    (input.holderDelta7dPct !== null &&
+      input.holderDelta7dPct <= thresholds.holderBleed7dPct);
+
+  const holderStatus: TokenHypothesis["status"] =
+    input.top10ConcentrationPct === null && input.holderDelta7dPct === null
+      ? "INCONCLUSIVE"
+      : holderBreach
+        ? "SUPPORTED"
+        : "RULED_OUT";
+
+  const lpNote =
+    input.excludedLpHoldersCount && input.excludedLpHoldersCount > 0
+      ? ` (${input.excludedLpHoldersCount} LP excluded)`
+      : "";
+  const concText =
+    input.top10ConcentrationPct !== null
+      ? `Top 10 ${input.top10ConcentrationPct.toFixed(1)}%${lpNote}`
+      : "Top 10 --";
+  const deltaText =
+    input.holderDelta7dPct !== null
+      ? `${input.holderDelta7dPct >= 0 ? "+" : ""}${input.holderDelta7dPct.toFixed(1)}% 7D holders`
+      : "7D holders --";
+
+  let secStatus: TokenHypothesis["status"] = "INCONCLUSIVE";
+  let secEvidence = "Token security metadata unavailable";
+  if (input.security) {
+    const mintActive = hasActiveAuthority(input.security.mintAuthority);
+    const freezeActive = hasActiveAuthority(input.security.freezeAuthority);
+    if (mintActive || freezeActive) {
+      secStatus = "SUPPORTED";
+      const active = [mintActive ? "Mint active" : null, freezeActive ? "Freeze active" : null]
+        .filter(Boolean)
+        .join(", ");
+      secEvidence = `${active}${input.security.gtScore !== null ? ` (GT ${Math.round(input.security.gtScore)}/100)` : ""}`;
+    } else if (
+      input.security.gtScore !== null ||
+      input.security.mintAuthority !== null ||
+      input.security.freezeAuthority !== null
+    ) {
+      secStatus = "RULED_OUT";
+      secEvidence = `Mint & freeze renounced${input.security.gtScore !== null ? ` (GT ${Math.round(input.security.gtScore)}/100)` : ""}`;
+    }
+  }
+
+  return [
+    {
+      id: "directional_exit",
+      title: "Directional whale exit",
+      status: directionalStatus,
+      evidence: directionalEvidence,
+      endpoint: "/top_traders + /wallets/{addr}/trades",
+    },
+    {
+      id: "exit_liquidity",
+      title: "DEX liquidity bottleneck",
+      status: liquidityStatus,
+      evidence: liquidityEvidence,
+      endpoint: "/tokens/{mint}/pools",
+    },
+    {
+      id: "holder_concentration",
+      title: "Supply concentration & bleed",
+      status: holderStatus,
+      evidence: `${concText}, ${deltaText}`,
+      endpoint: "/top_holders + /holders_chart",
+    },
+    {
+      id: "token_security",
+      title: "Mint & freeze authority risk",
+      status: secStatus,
+      evidence: secEvidence,
+      endpoint: "/tokens/{mint}/info",
+    },
+  ];
+}
+
 export function highestVerdict(verdicts: VerdictAction[]): VerdictAction {
   const rank: Record<VerdictAction, number> = {
     HOLD: 0,
@@ -308,17 +614,4 @@ export function highestVerdict(verdicts: VerdictAction[]): VerdictAction {
     if (rank[v] > rank[best]) best = v;
   }
   return best;
-}
-
-function fmtCompactPlain(n: number): string {
-  const abs = Math.abs(n);
-  if (abs >= 1_000_000_000) return `$${(n / 1_000_000_000).toFixed(2)}B`;
-  if (abs >= 1_000_000) return `$${(n / 1_000_000).toFixed(2)}M`;
-  if (abs >= 1_000) return `$${(n / 1_000).toFixed(1)}K`;
-  return `$${n.toFixed(0)}`;
-}
-
-function fmtCompactSigned(n: number): string {
-  const sign = n >= 0 ? "+" : "-";
-  return `${sign}${fmtCompactPlain(Math.abs(n))}`;
 }

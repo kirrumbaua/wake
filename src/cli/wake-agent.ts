@@ -72,7 +72,7 @@ Options:
   --squads-out <path>      Write Squads v4 multisig unwind proposal JSON to file
   --json                   Emit machine-readable JSON audit report
 
-Data via CoinGecko API and Solana Mainnet RPC.`);
+Data provided by CoinGecko (https://www.coingecko.com/en/api) and Solana Mainnet RPC.`);
 }
 
 function renderReportText(report: WalletAuditReport): void {
@@ -95,12 +95,20 @@ function renderReportText(report: WalletAuditReport): void {
       `  DEX Depth: ${fmtUsd(tok.totalDexReserveUsd)} (impact ${fmtPct(tok.dexImpactPct, { decimals: 2 })}) | Top-10 Holders: ${fmtPct(tok.top10ConcentrationPct)} | 7D Holders: ${fmtPct(tok.holderDelta7dPct, { signed: true, decimals: 2 })}`
     );
     console.log(
-      `  Smart Counterparties (${tok.traderSourceMode}): ${tok.exitedCount} exited, ${tok.trimmingCount} trimming, ${tok.holdingCount} holding (${tok.whaleExitRatioPct}% exit ratio)`
+      `  Directional Whales (${tok.traderSourceMode}): ${tok.exitedCount} exited, ${tok.trimmingCount} trimming, ${tok.holdingCount} holding (${tok.whaleExitRatioPct}% exit ratio | ${tok.marketMakerCount} MM excluded)`
     );
+    if (tok.rotationConsensus) {
+      console.log(`  Rotation Consensus: ${tok.rotationConsensus}`);
+    }
     for (const w of tok.counterparties) {
+      const mmTag = w.signal === "MARKET_MAKER" ? "/excluded" : "";
+      const rotTag = w.rotationSummary ? ` | ${w.rotationSummary}` : "";
       console.log(
-        `    - ${shortAddr(w.address, 6, 4)} [${w.signal}${w.isBotLike ? "/MM" : ""}] | Token PnL: ${fmtUsd(w.tokenRealizedPnlUsd, { signed: true })} | Wallet Bal: ${fmtUsd(w.walletTotalBalanceUsd)} | ${w.signalReason}`
+        `    - ${shortAddr(w.address, 6, 4)} [${w.signal}${mmTag}] | Token PnL: ${fmtUsd(w.tokenRealizedPnlUsd, { signed: true })} | Wallet Bal: ${fmtUsd(w.walletTotalBalanceUsd)}${rotTag}`
       );
+    }
+    for (const h of tok.hypotheses) {
+      console.log(`  Hypothesis [${h.status}] ${h.title}: ${h.evidence}`);
     }
     for (const r of tok.rationale) {
       console.log(`  Policy: ${r}`);
@@ -122,7 +130,7 @@ function renderReportText(report: WalletAuditReport): void {
       `  Squads Draft:  ${report.squadsProposal.action} ${report.squadsProposal.unwindPercent}% of ${report.squadsProposal.tokenSymbol} (${fmtUsd(report.squadsProposal.estimatedValueUsd)}) | Hash ${report.squadsProposal.auditHash}`
     );
   }
-  console.log(`\nData via CoinGecko API and Solana Mainnet RPC.\n`);
+  console.log(`\nData provided by CoinGecko (https://www.coingecko.com/en/api) and Solana Mainnet RPC.\n`);
 }
 
 async function runOnce(
