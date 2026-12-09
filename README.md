@@ -5,6 +5,7 @@
 - **Live App:** [https://wake-green.vercel.app](https://wake-green.vercel.app)
 - **Live Solana Actions Blink:** [https://wake-green.vercel.app/api/actions/unwind](https://wake-green.vercel.app/api/actions/unwind)
 - **Source Repository:** [https://github.com/kirrumbaua/wake](https://github.com/kirrumbaua/wake)
+- **Demo Video:** [https://x.com/0xkakarotsh/status/2130497393217171474](https://x.com/0xkakarotsh/status/2130497393217171474)
 
 Wake runs as a live **Web Agent Console** (with 1-click Phantom/Solflare wallet audit and executable Jupiter Swap v1 unwinds), a headless **CLI agent** (with autonomous watch-mode diff alerts), and a 5-tool **stdio MCP server** for Claude Desktop, Cursor, or custom agent runtimes. All verdicts, market-maker filtering, rotation traces, Jupiter unwind swaps, Solana Actions v2.2.1 Blinks, and Squads v4 proposal drafts are deterministically grounded in live CoinGecko API and Solana Mainnet RPC telemetry.
 
@@ -103,6 +104,10 @@ Exposed MCP tools (5):
 - `GET /api/health`
 - `GET /actions.json` (Solana Actions v2.2.1 manifest)
 - `GET | POST | OPTIONS /api/actions/unwind` (Solana Actions v2.2.1 Blink returning a base64 v0 Solana transaction envelope)
+
+## Built from 1 Dec 2026
+
+Built from 1 Dec 2026 for the CoinGecko x Solana Long Tail Hackathon (Track #4: AI Agents).
 
 ## Verification
 
